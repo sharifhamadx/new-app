@@ -101,7 +101,7 @@ export const AccountStatusBanner: React.FC<AccountStatusBannerProps> = ({
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 space-y-3 print:hidden">
+    <div className="aegea-adaptive-container pt-4 space-y-3 print:hidden">
       {/* Native APK Server URL Setup Card when missing */}
       {isNative && needsServerConfig && (
         <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 space-y-3">
@@ -273,6 +273,96 @@ export const AccountStatusBanner: React.FC<AccountStatusBannerProps> = ({
           </div>
         </div>
       )}
+
+      {/* Subscription & Wellness Expiry Alert Banner (Feature 5 — Free) */}
+      {!user?.isAdmin &&
+        user &&
+        !user.isGuest &&
+        user.emailVerified !== false &&
+        (() => {
+          const alerts: { label: string; daysLeft: number; expIso: string; isWellness: boolean }[] = [];
+          const nowMs = Date.now();
+          if (user.planExpiresAt) {
+            const ms = new Date(user.planExpiresAt).getTime();
+            if (Number.isFinite(ms)) {
+              const daysLeft = Math.ceil((ms - nowMs) / 86400000);
+              if (daysLeft <= 5) {
+                alerts.push({
+                  label: isAr ? 'الاشتراك الرئيسي VIP' : 'VIP Subscription',
+                  daysLeft,
+                  expIso: user.planExpiresAt,
+                  isWellness: false,
+                });
+              }
+            }
+          }
+          if (user.wellnessAddonExpiresAt) {
+            const ms = new Date(user.wellnessAddonExpiresAt).getTime();
+            if (Number.isFinite(ms)) {
+              const daysLeft = Math.ceil((ms - nowMs) / 86400000);
+              if (daysLeft <= 5) {
+                alerts.push({
+                  label: isAr ? 'خطة الصحة والوزن (€3/شهر)' : 'Health & Weight Add-On (€3/mo)',
+                  daysLeft,
+                  expIso: user.wellnessAddonExpiresAt,
+                  isWellness: true,
+                });
+              }
+            }
+          }
+          if (alerts.length === 0) return null;
+          const primary = alerts[0];
+          const expired = primary.daysLeft <= 0;
+          const renewWaUrl = apiUrl(
+            `/api/subscribe-whatsapp?plan=${encodeURIComponent(
+              primary.isWellness ? 'wellness_addon' : user.subscriptionPlan || 'monthly'
+            )}&lang=${encodeURIComponent(currentLang)}${user.email ? `&email=${encodeURIComponent(user.email)}` : ''}`
+          );
+
+          return (
+            <div
+              className={`p-4 sm:px-6 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                expired
+                  ? 'bg-rose-50 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800'
+                  : 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-800'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <Clock
+                  className={`w-5 h-5 shrink-0 mt-0.5 ${
+                    expired ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400'
+                  }`}
+                />
+                <div className="space-y-0.5">
+                  <p className="text-xs sm:text-sm font-bold text-[#082F5E] dark:text-white tabular-nums">
+                    {expired
+                      ? isAr
+                        ? `انتهى ${primary.label} — قم بالتجديد لاستعادة الوصول الكامل`
+                        : `${primary.label} Expired — Renew to restore unlimited access`
+                      : isAr
+                      ? `تنبيه انتهاء قريب: متبقي ${primary.daysLeft} ${primary.daysLeft === 1 ? 'يوم' : 'أيام'} على ${primary.label}`
+                      : `Expiring Soon: ${primary.daysLeft} day(s) left on ${primary.label}`}
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {isAr
+                      ? 'يمكنك إرسال إيصال التجديد عبر واتساب في ضغطة واحدة لتمديد الصلاحية فوراً.'
+                      : 'Send your renewal confirmation via WhatsApp in one tap to extend your plan immediately.'}
+                  </p>
+                </div>
+              </div>
+
+              <a
+                href={renewWaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>{isAr ? 'تجديد عبر واتساب' : 'Renew via WhatsApp'}</span>
+              </a>
+            </div>
+          );
+        })()}
     </div>
   );
 };

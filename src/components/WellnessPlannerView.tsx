@@ -16,6 +16,7 @@ import {
   syncSignedInUserProfile,
 } from '../firebase';
 import { generateWellnessPdf } from '../utils/generateWellnessPdf';
+import { saveWellnessToOfflineVault } from '../utils/tripSharingAndOffline';
 import { BrandLogoMark } from './BrandLogo';
 import { useUiTranslation } from '../hooks/useTranslatedContent';
 import {
@@ -39,6 +40,7 @@ import {
   Footprints,
   MapPin,
   Utensils,
+  WifiOff,
 } from 'lucide-react';
 
 const GREEK_WELLNESS_DESTINATIONS = [
@@ -748,6 +750,22 @@ export const WellnessPlannerView: React.FC<WellnessPlannerViewProps> = ({
                     <Smartphone className="w-4 h-4" />
                   )}
                   <span>{isAr ? 'حفظ ومشاركة في الهاتف' : 'Save to Phone'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveWellnessToOfflineVault(planResult);
+                    setStatusNotice(
+                      isAr
+                        ? 'تم حفظ الجدول الصحي في خزنة الأوفلاين — يمكنك عرضه في قسم المحفوظات بدون إنترنت!'
+                        : 'Saved to your Offline Vault — access it anytime in Saved Trips without internet!'
+                    );
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-[#5B4B9E] hover:bg-[#493b83] text-white text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <WifiOff className="w-4 h-4" />
+                  <span>{isAr ? 'حفظ أوفلاين بالخزنة' : 'Save Offline to Vault'}</span>
                 </button>
               </div>
             </div>

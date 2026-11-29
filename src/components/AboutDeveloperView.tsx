@@ -167,7 +167,7 @@ export const AboutDeveloperView: React.FC<AboutDeveloperViewProps> = ({ currentL
         </div>
       </div>
 
-      {/* Story & Privacy-Protected Support Channels */}
+      {/* Story & Direct Contact Buttons (Email & WhatsApp) */}
       <div className="bg-white dark:bg-[#0B1D36] rounded-2xl p-6 sm:p-10 border border-slate-200 dark:border-[#163256] space-y-6">
         <h2 className="font-editorial text-2xl font-bold text-[#082F5E] dark:text-white">
           {t.developer.pageTitle}
@@ -178,42 +178,30 @@ export const AboutDeveloperView: React.FC<AboutDeveloperViewProps> = ({ currentL
           <p>{t.developer.bioParagraph2}</p>
         </div>
 
-        <div className="p-5 rounded-xl bg-[#F7FAFE] dark:bg-[#061325] border border-slate-200 dark:border-[#163256] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#0D5EAF] text-white flex items-center justify-center shrink-0">
-              <Mail className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold">
-                {t.developer.emailLabel}
-              </p>
-              <p className="text-sm sm:text-base font-bold text-[#082F5E] dark:text-white">
-                {t.developer.email}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs whitespace-nowrap inline-flex items-center gap-1.5 transition-colors"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span>{t.auth.subscribeWhatsappBtn}</span>
-            </a>
-
+        <div className="rounded-2xl bg-[#0D1526] text-white p-6 sm:p-8 border border-[#1E3354] text-center space-y-4">
+          <p className="text-xs text-sky-300 font-bold">{t.developer.email}</p>
+          <div className="max-w-md mx-auto space-y-3">
             <button
               type="button"
               onClick={() => {
                 const el = document.getElementById('direct-contact-form');
                 if (el) el.scrollIntoView({ behavior: 'smooth' });
               }}
-              className="px-4 py-2 rounded-lg bg-[#0D5EAF] hover:bg-[#0A4A8B] text-white font-semibold text-xs whitespace-nowrap transition-colors cursor-pointer"
+              className="w-full py-3 px-5 rounded-xl border border-sky-400/35 bg-[#0D1526]/70 hover:bg-sky-400/15 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
             >
-              {t.developer.sendDirectEmail}
+              <Mail className="w-4 h-4 text-sky-300 shrink-0" />
+              <span>{t.developer.sendDirectEmail || 'Email'}</span>
             </button>
+
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full py-3 px-5 rounded-xl border border-sky-400/35 bg-[#0D1526]/70 hover:bg-emerald-500/15 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-colors"
+            >
+              <MessageCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>{t.auth.subscribeWhatsappBtn || 'WhatsApp'}</span>
+            </a>
           </div>
         </div>
       </div>

@@ -19,13 +19,18 @@ import {
   translatePayloadDetailed,
   getLanguageEnglishName,
 } from '../hooks/useTranslatedContent';
-import IMG_HERO_AEGEAN from '../assets/images/hero_aegean_taverna_1794781569774.jpg';
 import { generateExecutivePdf } from '../utils/generateExecutivePdf';
 import { apiUrl } from '../utils/apiBase';
 import { PlaceActionLinks } from './PlaceActionLinks';
 import { LiveDestinationConditions } from './LiveDestinationConditions';
 import { InteractiveGreeceMap } from './InteractiveGreeceMap';
 import { DailyPicksSpotlight } from './DailyPicksSpotlight';
+import {
+  DarkNavyGeometricBackdrop,
+  ThreeSquareMotif,
+  OrbitalLogoMedallion,
+  FeatureIconTile,
+} from './AegeanGeometricSection';
 import {
   encodeSharedTripUrl,
   decodeSharedTripFromSearch,
@@ -83,6 +88,9 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Navigation,
+  Ship,
+  HeartPulse,
 } from 'lucide-react';
 
 interface MatchmakerViewProps {
@@ -92,6 +100,10 @@ interface MatchmakerViewProps {
   onOpenPremium: () => void;
   onOpenPartner?: () => void;
   onOpenTranslator?: () => void;
+  onOpenTransport?: () => void;
+  onOpenWellness?: () => void;
+  onOpenSavedVault?: () => void;
+  onOpenSosCard?: () => void;
   onSyncUser: (user: User) => void;
   favorites?: FavoriteItem[];
   onToggleFavorite?: (item: Omit<FavoriteItem, 'id' | 'userId' | 'createdAt'>) => Promise<void>;
@@ -100,8 +112,6 @@ interface MatchmakerViewProps {
 }
 
 const RECENT_SEARCHES_STORAGE_KEY = 'aegea_recent_searches_v2';
-
-const HERO_IMAGE = IMG_HERO_AEGEAN;
 
 const INTL_LOCALE_MAP: Record<string, string> = {
   en: 'en-US',
@@ -220,6 +230,10 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
   onOpenPremium,
   onOpenPartner,
   onOpenTranslator,
+  onOpenTransport,
+  onOpenWellness,
+  onOpenSavedVault,
+  onOpenSosCard,
   onSyncUser,
   favorites = [],
   onToggleFavorite,
@@ -268,6 +282,11 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
   const [shareCopiedToast, setShareCopiedToast] = useState(false);
   const [offlineVaultData, setOfflineVaultData] = useState<OfflineVaultPayload | null>(null);
   const [isOfflineVaultOpen, setIsOfflineVaultOpen] = useState(false);
+  const [isLoadingGpsNearby, setIsLoadingGpsNearby] = useState(false);
+  const [gpsLocationLabel, setGpsLocationLabel] = useState<string | null>(null);
+  const [showGpsConsentModal, setShowGpsConsentModal] = useState(false);
+  const [gpsConsentFallbackMode, setGpsConsentFallbackMode] = useState(false);
+  const [gpsManualAreaInput, setGpsManualAreaInput] = useState('');
 
   const resultCacheRef = useRef<Record<string, MatchmakerResult>>({});
   const itineraryCacheRef = useRef<Record<string, TripItinerary>>({});
@@ -786,6 +805,102 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // Feature 1: 100% Free Live GPS "Near Me Now" Search with Explicit Location Consent & Health Profile Awareness
+  const executeNearbyFetch = async (payload: { lat?: number; lng?: number; cityQuery?: string }) => {
+    const isArLang = String(currentLang || '').toLowerCase().startsWith('ar');
+    setIsLoadingGpsNearby(true);
+    setErrorMsg(null);
+    setItinerary(null);
+    setResultsViewMode('all');
+
+    try {
+      const selectedFoodObj = foodTypesList.find((f) => f.value === foodType) || foodTypesList[0];
+      const res = await apiFetch('/api/nearby', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...payload,
+          foodType: foodType === 'traditional' ? '' : selectedFoodObj.label,
+          language: getLanguageEnglishName(currentLang),
+          healthProfile,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.result) {
+        throw new Error(data?.error || (isArLang ? 'تعذر جلب الأماكن القريبة الآن.' : 'Nearby lookup failed.'));
+      }
+
+      if (data.detectedCity) {
+        setCustomCity(data.detectedCity);
+        setGpsLocationLabel(data.detectedCity);
+      }
+
+      const finalNearby: MatchmakerResult = {
+        ...data.result,
+        guideCategory: 'all',
+      };
+      const normLang = String(currentLang || 'en').trim().toLowerCase();
+      resultCacheRef.current = resultHasTargetScript(finalNearby, normLang) ? { [normLang]: finalNearby } : {};
+      setResult(finalNearby);
+      setShowMapPanel(true);
+      setShowGpsConsentModal(false);
+      setGpsConsentFallbackMode(false);
+
+      try {
+        saveOfflineTripVault({
+          city: data.detectedCity || payload.cityQuery || 'GPS Nearby',
+          result: finalNearby,
+          itinerary: null,
+          weather: null,
+          savedAt: new Date().toISOString(),
+        });
+      } catch {
+        // non-fatal cache update
+      }
+
+      setTimeout(() => {
+        document.getElementById('matchmaker-results')?.scrollIntoView({ behavior: 'smooth' });
+      }, 150);
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message || (isArLang ? 'تعذر جلب الأماكن القريبة الآن.' : 'Could not load nearby spots.')
+      );
+    } finally {
+      setIsLoadingGpsNearby(false);
+    }
+  };
+
+  const runDeviceGpsLookup = () => {
+    setGpsConsentFallbackMode(false);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsConsentFallbackMode(true);
+      return;
+    }
+
+    setIsLoadingGpsNearby(true);
+    setErrorMsg(null);
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        await executeNearbyFetch({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        });
+      },
+      () => {
+        setIsLoadingGpsNearby(false);
+        setGpsConsentFallbackMode(true);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
+  const handleGpsNearbySearch = () => {
+    setErrorMsg(null);
+    setGpsConsentFallbackMode(false);
+    setShowGpsConsentModal(true);
   };
 
   const handleGenerateItinerary = async (overrideDays?: 1 | 7) => {
@@ -1560,117 +1675,274 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
   const activeFocus = result?.guideCategory || guideCategory;
   const hasVipAccess = Boolean(user?.isPremium || user?.isAdmin);
 
+  const isArHero = String(currentLang || '').toLowerCase().startsWith('ar');
+
   return (
-    <div className="space-y-12 pb-16">
-      {/* 2-Column Editorial Hero */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch print:hidden">
-        <div className="lg:col-span-7 flex flex-col justify-between bg-white dark:bg-[#0B1D36] rounded-2xl border border-slate-200 dark:border-[#163256] overflow-hidden">
-          <div className="aegean-meander-border w-full" />
-          <div className="p-6 sm:p-10 space-y-6 flex-1 flex flex-col justify-between">
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-              <span>{todayFormatted}</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#0D5EAF] dark:text-sky-400 font-bold">
-                {t.matchmaker.heroKicker}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{t.matchmaker.allDevicesTag}</span>
-            </div>
+    <div className="space-y-10 pb-16">
+      {/* Screenshot 1-Matched Midnight Navy Geometric Hero Showcase + Circular White Medallion */}
+      <section className="print:hidden">
+        <DarkNavyGeometricBackdrop className="rounded-3xl border border-[#1E3354] shadow-2xl">
+          <div className="p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            {/* Hero Text & Actions */}
+            <div className="lg:col-span-7 space-y-5 text-start">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-sky-300 text-xs font-bold">
+                  <ThreeSquareMotif className="w-8 h-5" />
+                  <span>{t.matchmaker.heroKicker}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-slate-300 font-medium">{todayFormatted}</span>
+                </div>
+              </div>
 
-            <h1 className="font-editorial text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#082F5E] dark:text-white leading-tight text-balance">
-              {t.matchmaker.heroTitle}
-            </h1>
+              <h1 className="font-editorial text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-tight text-balance">
+                {t.matchmaker.heroTitle}
+              </h1>
 
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-              {t.matchmaker.heroSubtitle}
-            </p>
+              <p className="text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed">
+                {t.matchmaker.heroSubtitle}
+              </p>
 
-            {onOpenTranslator && (
-              <div className="pt-1">
+              {/* Hero Action Buttons */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={onOpenTranslator}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-50 dark:bg-[#061325] hover:bg-sky-100 dark:hover:bg-[#082F5E] text-[#0D5EAF] dark:text-sky-300 text-xs sm:text-sm font-semibold border border-[#0D5EAF]/25 dark:border-[#163256] transition-colors cursor-pointer"
+                  onClick={handleGpsNearbySearch}
+                  disabled={isLoadingGpsNearby}
+                  className="px-5 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-[#061325] font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
                 >
-                  <Languages className="w-4 h-4 shrink-0" />
-                  <span>{t.nav.translator || 'Live Translator'}</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Account / Approval Status Bar */}
-          <div className="pt-4 border-t border-slate-100 dark:border-[#163256] flex flex-wrap items-center justify-between gap-4">
-            {user && !user.isGuest ? (
-              user.isAdmin ? (
-                <p className="text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-400">
-                  {t.matchmaker.adminUnlimitedNotice}
-                </p>
-              ) : user.isPremium ? (
-                <p className="text-xs sm:text-sm font-bold text-[#0D5EAF] dark:text-sky-300">
-                  {t.matchmaker.vipUnlimitedNotice}
-                </p>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-3 w-full">
-                  <span
-                    className={`text-xs sm:text-sm font-semibold ${
-                      user.emailVerified !== false &&
-                      user.approvalStatus !== 'rejected' &&
-                      trialsRemaining > 0
-                        ? 'text-[#082F5E] dark:text-sky-200'
-                        : 'text-amber-800 dark:text-amber-300'
-                    }`}
-                  >
-                    {user.emailVerified === false
-                      ? t.auth.verifyEmailTitle
-                      : user.approvalStatus === 'rejected'
-                      ? t.auth.rejectedTitle
-                      : trialsRemaining > 0
-                      ? `${t.monetization.freeSearchesLeftTemplate.replace('{count}', String(trialsRemaining))} · ${t.auth.pendingApprovalTitle}`
-                      : t.monetization.outOfSearchesTitle}
+                  {isLoadingGpsNearby ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <Navigation className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {isLoadingGpsNearby
+                      ? isArHero
+                        ? 'جاري تحديد موقعك...'
+                        : 'Locating GPS...'
+                      : isArHero
+                      ? 'الأماكن القريبة الآن (GPS مجاني)'
+                      : 'Near Me Now (Free GPS)'}
                   </span>
-                  <div className="flex items-center gap-2">
+                </button>
+
+                {onOpenTranslator && (
+                  <button
+                    type="button"
+                    onClick={onOpenTranslator}
+                    className="px-4 py-3 rounded-xl border border-sky-400/40 bg-white/5 hover:bg-white/10 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Languages className="w-4 h-4 text-sky-300 shrink-0" />
+                    <span>{t.nav.translator || 'Live Translator'}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Account Status Strip */}
+              <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
+                {user && !user.isGuest ? (
+                  user.isAdmin ? (
+                    <p className="text-xs sm:text-sm font-bold text-emerald-400">
+                      {t.matchmaker.adminUnlimitedNotice}
+                    </p>
+                  ) : user.isPremium ? (
+                    <p className="text-xs sm:text-sm font-bold text-sky-300">
+                      {t.matchmaker.vipUnlimitedNotice}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3 w-full">
+                      <span
+                        className={`text-xs sm:text-sm font-semibold ${
+                          user.emailVerified !== false &&
+                          user.approvalStatus !== 'rejected' &&
+                          trialsRemaining > 0
+                            ? 'text-sky-200'
+                            : 'text-amber-300'
+                        }`}
+                      >
+                        {user.emailVerified === false
+                          ? t.auth.verifyEmailTitle
+                          : user.approvalStatus === 'rejected'
+                          ? t.auth.rejectedTitle
+                          : trialsRemaining > 0
+                          ? `${t.monetization.freeSearchesLeftTemplate.replace('{count}', String(trialsRemaining))} · ${t.auth.pendingApprovalTitle}`
+                          : t.monetization.outOfSearchesTitle}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={user.emailVerified === false ? onOpenSignIn : onOpenPremium}
+                        className="px-3.5 py-2 bg-[#0D5EAF] hover:bg-[#1D74D2] text-white rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer"
+                      >
+                        {user.emailVerified === false
+                          ? t.auth.refreshStatusBtn
+                          : trialsRemaining > 0
+                          ? t.monetization.upgradeButton
+                          : t.auth.subscribeWhatsappBtn}
+                      </button>
+                    </div>
+                  )
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-3 w-full">
+                    <span className="text-xs sm:text-sm text-slate-300">
+                      {t.auth.signInPrompt}
+                    </span>
                     <button
                       type="button"
-                      onClick={user.emailVerified === false ? onOpenSignIn : onOpenPremium}
-                      className="px-3.5 py-2 bg-[#0D5EAF] hover:bg-[#0A4A8B] text-white rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer"
+                      onClick={onOpenSignIn}
+                      className="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-[#061325] rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                     >
-                      {user.emailVerified === false
-                        ? t.auth.refreshStatusBtn
-                        : trialsRemaining > 0
-                        ? t.monetization.upgradeButton
-                        : t.auth.subscribeWhatsappBtn}
+                      {t.auth.signInWithGoogle}
                     </button>
                   </div>
-                </div>
-              )
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 w-full">
-                <span className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                  {t.auth.signInPrompt}
-                </span>
-                <button
-                  type="button"
-                  onClick={onOpenSignIn}
-                  className="px-4 py-2 bg-[#0D5EAF] hover:bg-[#0A4A8B] text-white rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  {t.auth.signInWithGoogle}
-                </button>
+                )}
               </div>
-            )}
-          </div>
-          </div>
-        </div>
+            </div>
 
-        {/* Hero Photography */}
-        <div className="lg:col-span-5 rounded-2xl overflow-hidden border border-slate-200 dark:border-[#163256] bg-slate-100 dark:bg-[#0B1D36] min-h-[240px]">
-          <img
-            src={HERO_IMAGE}
-            alt="Authentic seaside Greek taverna overlooking the Aegean Sea"
-            className="w-full h-full min-h-[240px] object-cover"
-          />
-        </div>
+            {/* Centered Crisp White Medallion Crest + Orbital Rings */}
+            <div className="lg:col-span-5 flex flex-col items-center justify-center space-y-4">
+              <OrbitalLogoMedallion />
+              <div className="w-full max-w-xs space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-300 tabular-nums">
+                  <span>{isArHero ? 'دليل اليونان المباشر' : 'Live Greece Discovery'}</span>
+                  <span className="text-sky-300">100%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                  <div className="h-full w-full rounded-full bg-gradient-to-r from-indigo-500 via-sky-400 to-cyan-300" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </DarkNavyGeometricBackdrop>
+      </section>
+
+      {/* Screenshot 2-Matched Crisp Feature Cards Grid with Colored Icon Tiles (All New Features Free) */}
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 print:hidden">
+        {/* Card 1: GPS Near Me Now (Feature 1 — Free) */}
+        <button
+          type="button"
+          onClick={handleGpsNearbySearch}
+          disabled={isLoadingGpsNearby}
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#2E5AAC] dark:hover:border-sky-500 transition-colors space-y-3 cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+              {isArHero ? 'أماكن قريبة الآن (GPS)' : 'Near Me Now (GPS)'}
+            </h2>
+            <FeatureIconTile color="cobalt">
+              {isLoadingGpsNearby ? <Loader2 className="w-5 h-5 animate-spin" /> : <Navigation className="w-5 h-5" />}
+            </FeatureIconTile>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            {isArHero
+              ? 'تحديد موقعك الفوري عبر الـ GPS وعرض أقرب المطاعم والفنادق والمعالم بمسافة المشي أو السيارة — مجاناً.'
+              : 'Use live device GPS to uncover the nearest open tavernas, hotels, and sights with exact distance — 100% free.'}
+          </p>
+        </button>
+
+        {/* Card 2: Offline Trips & Schedules Vault (Feature 3 — Free) */}
+        <button
+          type="button"
+          onClick={() => onOpenSavedVault?.()}
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#5B4B9E] dark:hover:border-indigo-400 transition-colors space-y-3 cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+              {isArHero ? 'خزنة الرحلات أوفلاين' : 'Offline Trips Vault'}
+            </h2>
+            <FeatureIconTile color="indigo">
+              <WifiOff className="w-5 h-5" />
+            </FeatureIconTile>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            {isArHero
+              ? 'حفظ ومراجعة عدة رحلات ومطاعم وجداول صحية على الهاتف لتصفحها في الجزر بدون إنترنت — مجاناً.'
+              : 'Save multiple trip guides, restaurant lists, and health schedules on-device for zero-signal island days — free.'}
+          </p>
+        </button>
+
+        {/* Card 3: Greece Transport & Ferries (Feature 4 — Free) */}
+        <button
+          type="button"
+          onClick={() => onOpenTransport?.()}
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#1D9BF0] dark:hover:border-sky-400 transition-colors space-y-3 cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+              {isArHero ? 'مساعد المواصلات والعبارات' : 'Ferries & Greece Transit'}
+            </h2>
+            <FeatureIconTile color="sky">
+              <Ship className="w-5 h-5" />
+            </FeatureIconTile>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            {isArHero
+              ? 'دليل الموانئ (بيريوس/رافينا)، مواعيد المترو وحافلات المطار X95، العبارات والتكلفة التقريبية — مجاناً.'
+              : 'Find Piraeus & Rafina ferries, Athens Metro/X95 airport buses, KTEL coaches, and Euro fares — free.'}
+          </p>
+        </button>
+
+        {/* Card 4: Medical SOS Emergency & Greek Card (Feature 6 — Free) */}
+        <button
+          type="button"
+          onClick={() => onOpenSosCard?.()}
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#E11D48] dark:hover:border-rose-400 transition-colors space-y-3 cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+              {isArHero ? 'بطاقة الطوارئ الطبية SOS' : 'Medical SOS Card (Greek)'}
+            </h2>
+            <FeatureIconTile color="rose">
+              <ShieldAlert className="w-5 h-5" />
+            </FeatureIconTile>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            {isArHero
+              ? 'بطاقة طوارئ أوفلاين تعرض حالتك الصحية والحساسية باليونانية مع نطق صوتي وأرقام الإسعاف 112/166 — مجاناً.'
+              : 'Offline card with allergies, blood type, Greek voice phrases for doctors/waiters & 112/166 dial — free.'}
+          </p>
+        </button>
+
+        {/* Card 5: Health & Weight Planner */}
+        <button
+          type="button"
+          onClick={() => onOpenWellness?.()}
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#059669] dark:hover:border-emerald-400 transition-colors space-y-3 cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+              {isArHero ? 'خطة الصحة والوزن بالذكاء' : 'Health & Weight Trip Plan'}
+            </h2>
+            <FeatureIconTile color="emerald">
+              <HeartPulse className="w-5 h-5" />
+            </FeatureIconTile>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            {isArHero
+              ? 'توليد جدول رحلة ليوم أو أسبوع حسب حالتك الصحية وأهداف زيادة أو إنقاص الوزن مع أماكن الوجبات وملف PDF.'
+              : 'Generate 1-day or 7-day nutrition schedules tailored to weight goals & conditions with dining spots & branded PDF.'}
+          </p>
+        </button>
+
+        {/* Card 6: Live Camera & Voice Translator */}
+        <button
+          type="button"
+          onClick={() => onOpenTranslator?.()}
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#332E8F] dark:hover:border-indigo-400 transition-colors space-y-3 cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+              {isArHero ? 'المترجم الفوري والكاميرا' : 'Live Menu & Voice Translator'}
+            </h2>
+            <FeatureIconTile color="violet">
+              <Languages className="w-5 h-5" />
+            </FeatureIconTile>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            {isArHero
+              ? 'ترجمة قوائم الطعام اليونانية واللوحات بالكاميرا، إضافة لترجمة صوتية ثنائية فورية خلال رحلتك.'
+              : 'Translate Greek menus, street signs, and two-way spoken conversations live using camera & voice.'}
+          </p>
+        </button>
       </section>
 
       {/* Structured City + Preferred Food + Comprehensive Guide Search Console */}
@@ -1833,8 +2105,19 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
           />
         </div>
 
-        {/* Submit Search Action */}
-        <div className="pt-1 space-y-2">
+        {/* Submit Search Action + Always-Free GPS Nearby Action */}
+        <div className="pt-1 space-y-3">
+          {gpsLocationLabel && (
+            <div className="px-3.5 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-xs font-semibold text-[#082F5E] dark:text-sky-200 flex items-center gap-2">
+              <Navigation className="w-3.5 h-3.5 text-[#0D5EAF] dark:text-sky-400 shrink-0" />
+              <span>
+                {isArHero
+                  ? `الموقع النشط عبر GPS: ${gpsLocationLabel}`
+                  : `Active GPS Area: ${gpsLocationLabel}`}
+              </span>
+            </div>
+          )}
+
           {!canUseAiSearch ? (
             <div className="p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="space-y-1">
@@ -1861,6 +2144,15 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={handleGpsNearbySearch}
+                  disabled={isLoadingGpsNearby}
+                  className="flex-1 sm:flex-initial px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  <span>{isArHero ? 'بحث GPS مجاني' : 'Free GPS Search'}</span>
+                </button>
                 {!user || user.isGuest || user.emailVerified === false ? (
                   <button
                     type="button"
@@ -1882,24 +2174,48 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
             </div>
           ) : (
             <>
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={handleSearch}
-                className="w-full py-3.5 px-6 bg-[#0D5EAF] hover:bg-[#0A4A8B] disabled:opacity-60 text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm"
-              >
-                {isLoading ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>{t.matchmaker.findingButton}</span>
-                  </>
-                ) : (
-                  <>
-                    <Search className="w-4 h-4" />
-                    <span>{t.matchmaker.findButton}</span>
-                  </>
-                )}
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={handleSearch}
+                  className="sm:col-span-8 py-3.5 px-6 bg-[#0D5EAF] hover:bg-[#0A4A8B] disabled:opacity-60 text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm"
+                >
+                  {isLoading ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                      <span>{t.matchmaker.findingButton}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Search className="w-4 h-4" />
+                      <span>{t.matchmaker.findButton}</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isLoadingGpsNearby}
+                  onClick={handleGpsNearbySearch}
+                  className="sm:col-span-4 py-3.5 px-5 bg-[#2E5AAC] hover:bg-[#23478b] disabled:opacity-60 text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm"
+                >
+                  {isLoadingGpsNearby ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <Navigation className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {isLoadingGpsNearby
+                      ? isArHero
+                        ? 'تحديد GPS...'
+                        : 'Locating...'
+                      : isArHero
+                      ? 'القريب مني بالـ GPS (مجاني)'
+                      : 'Near Me GPS (Free)'}
+                  </span>
+                </button>
+              </div>
               {user && !user.isAdmin && !user.isPremium && (
                 <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-600 dark:text-slate-300">
                   <span className="font-semibold text-[#0D5EAF] dark:text-sky-300">
@@ -3262,6 +3578,196 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
         </section>
         );
       })()}
+
+      {/* Location Consent & Health-Aware Nearby Search Modal */}
+      {showGpsConsentModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto print:hidden"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="relative w-full max-w-lg bg-white dark:bg-[#0B1D36] rounded-2xl shadow-2xl border border-slate-200 dark:border-[#163256] overflow-hidden my-6">
+            <div className="aegean-meander-border w-full" />
+
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-sky-100 dark:bg-[#082F5E] text-[#0D5EAF] dark:text-sky-300 flex items-center justify-center shrink-0">
+                    <Navigation className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-editorial text-lg sm:text-xl font-bold text-[#082F5E] dark:text-white leading-snug">
+                      {isArHero
+                        ? 'موافقة استخدام الموقع للبحث القريب'
+                        : 'Location Consent for Nearby Search'}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {isArHero
+                        ? 'عرض المطاعم القريبة بناءً على حالتك الصحية — مجاناً'
+                        : 'Nearby restaurants & places tailored to your health profile — Free'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowGpsConsentModal(false)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 rounded-xl bg-sky-50 dark:bg-[#061325] border border-sky-200 dark:border-[#163256] space-y-2 text-xs sm:text-sm text-[#082F5E] dark:text-slate-200 leading-relaxed">
+                <p className="font-bold">
+                  {isArHero
+                    ? 'هل توافق على استخدام موقعك لعرض البحث عن المطاعم والأماكن القريبة منك بناءً على حالتك الصحية؟'
+                    : 'Do you agree to use your location to search for nearby restaurants and places tailored to your health profile?'}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {isArHero
+                    ? 'يُستخدم الموقع مؤقتاً لإيجاد أقرب الخيارات المفتوحة والمسافة الدقيقة دون حفظ تتبع على الخادم.'
+                    : 'Your location is only used right now to rank the nearest spots and distances without background tracking.'}
+                </p>
+              </div>
+
+              {/* Active Health Profile Summary */}
+              <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <HeartPulse className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="text-xs text-emerald-950 dark:text-emerald-200 min-w-0">
+                    <span className="font-bold block">
+                      {isArHero ? 'الحالة الصحية المُطبّقة في البحث:' : 'Active Health Profile Filter:'}
+                    </span>
+                    <span className="text-[11px] text-emerald-800 dark:text-emerald-300">
+                      {healthProfile?.conditions?.length
+                        ? healthProfile.conditions.join(' · ')
+                        : isArHero
+                        ? 'عام (لا توجد قيود صحية مضافة بعد)'
+                        : 'General (no restrictions set yet)'}
+                      {healthProfile?.allergiesOrNotes ? ` (${healthProfile.allergiesOrNotes})` : ''}
+                    </span>
+                  </div>
+                </div>
+                {onOpenHealthSettings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowGpsConsentModal(false);
+                      onOpenHealthSettings();
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#0B1D36] border border-emerald-300 dark:border-emerald-700 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 cursor-pointer shrink-0"
+                  >
+                    {isArHero ? 'تعديل الحالة' : 'Edit Health'}
+                  </button>
+                )}
+              </div>
+
+              {/* Primary Consent Accept Action */}
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  onClick={runDeviceGpsLookup}
+                  disabled={isLoadingGpsNearby}
+                  className="flex-1 py-3 px-4 rounded-xl bg-[#0D5EAF] hover:bg-[#0A4A8B] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  {isLoadingGpsNearby ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {isLoadingGpsNearby
+                      ? isArHero
+                        ? 'جاري تحديد الموقع والبحث...'
+                        : 'Locating & Searching...'
+                      : isArHero
+                      ? 'أوافق — استخدام الموقع والبحث الآن'
+                      : 'Agree — Use My Location & Search'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowGpsConsentModal(false)}
+                  className="py-3 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  {isArHero ? 'إلغاء' : 'Cancel'}
+                </button>
+              </div>
+
+              {/* Quick Area Selection (shown always as fast option or when browser blocks hardware GPS prompt) */}
+              <div
+                className={`pt-3 border-t border-slate-200 dark:border-[#163256] space-y-2.5 ${
+                  gpsConsentFallbackMode
+                    ? 'p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800'
+                    : ''
+                }`}
+              >
+                <p className="text-xs font-bold text-[#082F5E] dark:text-slate-200">
+                  {gpsConsentFallbackMode
+                    ? isArHero
+                      ? 'تعذر استلام إشارة GPS تلقائياً في هذه النافذة — اختر منطقتك الحالية أو اكتب اسم المكان لعرض المطاعم القريبة بناءً على حالتك الصحية فوراً:'
+                      : 'Location signal was not passed by this window — select or type your current area for instant health-aware nearby restaurants:'
+                    : isArHero
+                    ? 'أو ابحث فوراً باختيار منطقتك الحالية:'
+                    : 'Or pick your current area right away:'}
+                </p>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: isArHero ? 'أثينا (وسط المدينة)' : 'Athens Center', query: 'Athens Greece' },
+                    { label: isArHero ? 'سانتوريني' : 'Santorini', query: 'Fira Santorini Greece' },
+                    { label: isArHero ? 'ميكونوس' : 'Mykonos', query: 'Mykonos Town Greece' },
+                    { label: isArHero ? 'ثيسالونيكي' : 'Thessaloniki', query: 'Thessaloniki Greece' },
+                    { label: isArHero ? 'كريت (هيراكليون)' : 'Heraklion Crete', query: 'Heraklion Crete Greece' },
+                    { label: isArHero ? 'رودس' : 'Rhodes', query: 'Rhodes Town Greece' },
+                  ].map((area) => (
+                    <button
+                      key={area.query}
+                      type="button"
+                      disabled={isLoadingGpsNearby}
+                      onClick={() => executeNearbyFetch({ cityQuery: area.query })}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#061325] hover:bg-sky-100 dark:hover:bg-[#082F5E] border border-slate-200 dark:border-[#163256] text-[11px] font-bold text-[#082F5E] dark:text-sky-200 transition-colors cursor-pointer"
+                    >
+                      {area.label}
+                    </button>
+                  ))}
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const q = gpsManualAreaInput.trim();
+                    if (!q || isLoadingGpsNearby) return;
+                    void executeNearbyFetch({ cityQuery: q });
+                  }}
+                  className="flex flex-col sm:flex-row gap-2"
+                >
+                  <input
+                    type="text"
+                    value={gpsManualAreaInput}
+                    onChange={(e) => setGpsManualAreaInput(e.target.value)}
+                    placeholder={
+                      isArHero
+                        ? 'اكتب اسم الحي أو المدينة (مثال: بلاكا أثينا)...'
+                        : 'Type area or street (e.g. Plaka Athens)...'
+                    }
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#163256] bg-white dark:bg-[#061325] text-xs text-[#082F5E] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0D5EAF]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isLoadingGpsNearby || !gpsManualAreaInput.trim()}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+                  >
+                    {isArHero ? 'بحث في المنطقة' : 'Search Area'}
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

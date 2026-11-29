@@ -43,7 +43,10 @@ import { Footer } from './components/Footer';
 import { OfflineIndicator } from './components/PWAInstallBanner';
 import { FloatingWhatsAppButton } from './components/FloatingWhatsAppButton';
 import { HealthProfileModal } from './components/HealthProfileModal';
+import { TransportGuideView } from './components/TransportGuideView';
+import { SosMedicalCardModal } from './components/SosMedicalCardModal';
 import { isRtlLanguage, useUiTranslation } from './hooks/useTranslatedContent';
+import { useAdaptiveViewport } from './hooks/useAdaptiveViewport';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 const FAVORITES_STORAGE_KEY = 'aegea_favorites_v2';
@@ -131,6 +134,7 @@ export default function App() {
   const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [isPremiumOpen, setIsPremiumOpen] = useState(false);
   const [isHealthOpen, setIsHealthOpen] = useState(false);
+  const [isSosOpen, setIsSosOpen] = useState(false);
 
   const profileUnsubRef = useRef<(() => void) | null>(null);
 
@@ -145,6 +149,7 @@ export default function App() {
   }, [theme]);
 
   useUiTranslation(currentLang);
+  useAdaptiveViewport();
 
   // Sync language and RTL/LTR direction for any language
   useEffect(() => {
@@ -502,6 +507,7 @@ export default function App() {
         favoritesCount={favorites.length}
         healthProfile={healthProfile}
         onOpenHealthSettings={() => setIsHealthOpen(true)}
+        onOpenSosCard={() => setIsSosOpen(true)}
       />
 
       <AccountStatusBanner
@@ -513,7 +519,7 @@ export default function App() {
         onResendVerification={handleResendVerification}
       />
 
-      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 w-full">
+      <main className="flex-1 aegea-adaptive-container pt-4 sm:pt-7 pb-20 sm:pb-12">
         {canGoBack && (
           <div className="mb-4 flex items-center justify-between">
             <button
@@ -537,11 +543,17 @@ export default function App() {
             onOpenPremium={() => setIsPremiumOpen(true)}
             onOpenPartner={() => handleTabChange('about')}
             onOpenTranslator={() => handleTabChange('translator')}
+            onOpenTransport={() => handleTabChange('transport')}
+            onOpenWellness={() => handleTabChange('wellness')}
+            onOpenSavedVault={() => handleTabChange('favorites')}
+            onOpenSosCard={() => setIsSosOpen(true)}
             onSyncUser={(updatedUser) => setUser(updatedUser)}
             healthProfile={healthProfile}
             onOpenHealthSettings={() => setIsHealthOpen(true)}
           />
         )}
+
+        {activeTab === 'transport' && <TransportGuideView currentLang={currentLang} />}
 
         {activeTab === 'wellness' && (
           <WellnessPlannerView
@@ -601,6 +613,25 @@ export default function App() {
             onRemoveFavorite={handleRemoveFavorite}
             onOpenSignIn={handleOpenAccountModal}
             onGoToMatchmaker={() => handleTabChange('matchmaker')}
+            onOpenOfflineGuide={(entry) => {
+              if (entry.guideData) {
+                try {
+                  localStorage.setItem(
+                    'aegea_offline_vault_v1',
+                    JSON.stringify({
+                      city: entry.guideData.city,
+                      result: entry.guideData.result,
+                      itinerary: entry.guideData.itinerary || null,
+                      weather: entry.guideData.weather || null,
+                      savedAt: entry.savedAt,
+                    })
+                  );
+                } catch {
+                  // ignore
+                }
+                handleTabChange('matchmaker');
+              }
+            }}
           />
         )}
 
@@ -656,6 +687,14 @@ export default function App() {
         currentLang={currentLang}
         healthProfile={healthProfile}
         onSaveHealthProfile={handleSaveHealthProfile}
+      />
+
+      <SosMedicalCardModal
+        isOpen={isSosOpen}
+        onClose={() => setIsSosOpen(false)}
+        currentLang={currentLang}
+        healthProfile={healthProfile}
+        onOpenHealthSettings={() => setIsHealthOpen(true)}
       />
     </div>
   );

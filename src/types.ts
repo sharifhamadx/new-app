@@ -417,8 +417,57 @@ export interface WellnessPlanResult {
   generatedAt: string;
 }
 
+export interface OfflineVaultEntry {
+  id: string;
+  kind: 'guide' | 'wellness';
+  title: string;
+  destination: string;
+  savedAt: string;
+  guideData?: {
+    city: string;
+    result: MatchmakerResult;
+    itinerary?: TripItinerary | null;
+    weather?: CityLiveConditions | null;
+  };
+  wellnessData?: WellnessPlanResult;
+}
+
+export interface SosMedicalProfile {
+  bloodType: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  medications: string;
+  insuranceOrNotes: string;
+  updatedAt?: string;
+}
+
+export interface TransportRouteOption {
+  id: string;
+  mode: 'ferry' | 'metro' | 'bus' | 'train' | 'taxi';
+  operator: string;
+  routeTitle: string;
+  departurePoint: string;
+  arrivalPoint: string;
+  estimatedDuration: string;
+  estimatedCostEur: string;
+  frequencyOrSchedule: string;
+  practicalTip: string;
+  bookingUrl?: string;
+}
+
+export interface TransportGuideResult {
+  from: string;
+  to: string;
+  summary: string;
+  routes: TransportRouteOption[];
+  importantTips: string[];
+  officialLinks: Array<{ label: string; url: string }>;
+  generatedAt: string;
+}
+
 export type ActiveTab =
   | 'matchmaker'
+  | 'transport'
   | 'wellness'
   | 'translator'
   | 'explore'

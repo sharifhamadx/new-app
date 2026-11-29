@@ -1,4 +1,11 @@
-import { MatchmakerResult, TripItinerary, CityLiveConditions } from '../types';
+import {
+  MatchmakerResult,
+  TripItinerary,
+  CityLiveConditions,
+  OfflineVaultEntry,
+  SosMedicalProfile,
+  WellnessPlanResult,
+} from '../types';
 
 export interface SharedTripPayload {
   city: string;
@@ -16,6 +23,8 @@ export interface OfflineVaultPayload {
 }
 
 const OFFLINE_VAULT_STORAGE_KEY = 'aegea_offline_vault_v1';
+const OFFLINE_VAULT_ENTRIES_KEY = 'aegea_offline_vault_entries_v2';
+const SOS_PROFILE_STORAGE_KEY = 'aegea_sos_profile_v1';
 
 export const GREECE_EMERGENCY_NUMBERS = [
   { number: '112', key: 'emergencyGeneral' as const },
@@ -24,6 +33,37 @@ export const GREECE_EMERGENCY_NUMBERS = [
   { number: '171', key: 'emergencyTouristPolice' as const },
   { number: '108', key: 'emergencyCoastGuard' as const },
 ];
+
+export function haversineDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+export function formatDistanceLabel(km: number, lang: string): string {
+  const isAr = String(lang || '').toLowerCase().startsWith('ar');
+  const isEl = String(lang || '').toLowerCase().startsWith('el');
+  if (!Number.isFinite(km) || km < 0) return '';
+  if (km < 1) {
+    const meters = Math.max(20, Math.round(km * 1000));
+    return isAr ? `${meters} م` : isEl ? `${meters} μ.` : `${meters} m`;
+  }
+  const rounded = km < 10 ? km.toFixed(1) : Math.round(km).toString();
+  return isAr ? `${rounded} كم` : isEl ? `${rounded} χλμ.` : `${rounded} km`;
+}
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -130,7 +170,134 @@ export function buildWhatsappShareUrl(opts: {
   return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
+export function listOfflineVaultEntries(): OfflineVaultEntry[] {
+  try {
+    const raw = localStorage.getItem(OFFLINE_VAULT_ENTRIES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (entry) =>
+            entry &&
+            typeof entry.id === 'string' &&
+            (entry.kind === 'guide' || entry.kind === 'wellness')
+        );
+      }
+    }
+    // Migrate single legacy vault entry if present
+    const legacy = loadOfflineTripVault();
+    if (legacy) {
+      const migrated: OfflineVaultEntry = {
+        id: `guide_${legacy.city.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+        kind: 'guide',
+        title: `${legacy.city} Travel & Food Guide`,
+        destination: legacy.city,
+        savedAt: legacy.savedAt || new Date().toISOString(),
+        guideData: {
+          city: legacy.city,
+          result: legacy.result,
+          itinerary: legacy.itinerary || null,
+          weather: legacy.weather || null,
+        },
+      };
+      localStorage.setItem(OFFLINE_VAULT_ENTRIES_KEY, JSON.stringify([migrated]));
+      return [migrated];
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+function persistOfflineVaultEntries(entries: OfflineVaultEntry[]): boolean {
+  try {
+    localStorage.setItem(OFFLINE_VAULT_ENTRIES_KEY, JSON.stringify(entries.slice(0, 15)));
+    return true;
+  } catch {
+    try {
+      // Trim oldest entries if localStorage quota is tight
+      localStorage.setItem(OFFLINE_VAULT_ENTRIES_KEY, JSON.stringify(entries.slice(0, 5)));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+export function saveGuideToOfflineVault(payload: OfflineVaultPayload): OfflineVaultEntry[] {
+  const existing = listOfflineVaultEntries();
+  const safeCity = String(payload.city || 'Greece').trim();
+  const entryId = `guide_${safeCity.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${
+    payload.result.searchedAt ? payload.result.searchedAt.slice(0, 16) : Date.now()
+  }`;
+
+  const nextEntry: OfflineVaultEntry = {
+    id: entryId,
+    kind: 'guide',
+    title: payload.itinerary?.headline || `${safeCity} Travel & Culinary Guide`,
+    destination: safeCity,
+    savedAt: payload.savedAt || new Date().toISOString(),
+    guideData: {
+      city: safeCity,
+      result: payload.result,
+      itinerary: payload.itinerary || null,
+      weather: payload.weather || null,
+    },
+  };
+
+  const filtered = existing.filter(
+    (item) =>
+      item.id !== entryId &&
+      !(
+        item.kind === 'guide' &&
+        item.destination.toLowerCase() === safeCity.toLowerCase() &&
+        item.guideData?.result?.searchedAt === payload.result.searchedAt
+      )
+  );
+  const updated = [nextEntry, ...filtered].slice(0, 15);
+  persistOfflineVaultEntries(updated);
+  return updated;
+}
+
+export function saveWellnessToOfflineVault(plan: WellnessPlanResult): OfflineVaultEntry[] {
+  const existing = listOfflineVaultEntries();
+  const safeDest = String(plan.destination || 'Greece').trim();
+  const entryId = `wellness_${safeDest.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${
+    plan.generatedAt ? plan.generatedAt.slice(0, 16) : Date.now()
+  }`;
+
+  const nextEntry: OfflineVaultEntry = {
+    id: entryId,
+    kind: 'wellness',
+    title: plan.headline || `${safeDest} (${plan.durationDays}d) Wellness Schedule`,
+    destination: safeDest,
+    savedAt: new Date().toISOString(),
+    wellnessData: plan,
+  };
+
+  const filtered = existing.filter(
+    (item) =>
+      item.id !== entryId &&
+      !(
+        item.kind === 'wellness' &&
+        item.destination.toLowerCase() === safeDest.toLowerCase() &&
+        item.wellnessData?.generatedAt === plan.generatedAt
+      )
+  );
+  const updated = [nextEntry, ...filtered].slice(0, 15);
+  persistOfflineVaultEntries(updated);
+  return updated;
+}
+
+export function deleteOfflineVaultEntry(entryId: string): OfflineVaultEntry[] {
+  const existing = listOfflineVaultEntries();
+  const updated = existing.filter((e) => e.id !== entryId);
+  persistOfflineVaultEntries(updated);
+  return updated;
+}
+
 export function saveOfflineTripVault(payload: OfflineVaultPayload): boolean {
+  saveGuideToOfflineVault(payload);
   try {
     localStorage.setItem(OFFLINE_VAULT_STORAGE_KEY, JSON.stringify(payload));
     localStorage.setItem(
@@ -161,4 +328,49 @@ export function clearOfflineTripVault(): void {
   } catch {
     // ignore
   }
+}
+
+export function loadSosMedicalProfile(): SosMedicalProfile {
+  try {
+    const raw = localStorage.getItem(SOS_PROFILE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        bloodType: typeof parsed?.bloodType === 'string' ? parsed.bloodType : '',
+        emergencyContactName:
+          typeof parsed?.emergencyContactName === 'string' ? parsed.emergencyContactName : '',
+        emergencyContactPhone:
+          typeof parsed?.emergencyContactPhone === 'string' ? parsed.emergencyContactPhone : '',
+        medications: typeof parsed?.medications === 'string' ? parsed.medications : '',
+        insuranceOrNotes: typeof parsed?.insuranceOrNotes === 'string' ? parsed.insuranceOrNotes : '',
+        updatedAt: typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : '',
+      };
+    }
+  } catch {
+    // ignore storage read error
+  }
+  return {
+    bloodType: '',
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+    medications: '',
+    insuranceOrNotes: '',
+  };
+}
+
+export function saveSosMedicalProfile(profile: SosMedicalProfile): SosMedicalProfile {
+  const next: SosMedicalProfile = {
+    bloodType: String(profile.bloodType || '').trim().slice(0, 12),
+    emergencyContactName: String(profile.emergencyContactName || '').trim().slice(0, 80),
+    emergencyContactPhone: String(profile.emergencyContactPhone || '').trim().slice(0, 40),
+    medications: String(profile.medications || '').trim().slice(0, 240),
+    insuranceOrNotes: String(profile.insuranceOrNotes || '').trim().slice(0, 240),
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    localStorage.setItem(SOS_PROFILE_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore quota error
+  }
+  return next;
 }

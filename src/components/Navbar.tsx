@@ -7,7 +7,7 @@ import {
   useUiTranslation,
 } from '../hooks/useTranslatedContent';
 import { BrandLockup } from './BrandLogo';
-import { PWAInstallButton } from './PWAInstallBanner';
+import { useAdaptiveViewport } from '../hooks/useAdaptiveViewport';
 import {
   Globe,
   Shield,
@@ -27,6 +27,7 @@ import {
   LogIn,
   ArrowLeft,
   ArrowRight,
+  ShieldAlert,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -48,6 +49,7 @@ interface NavbarProps {
   favoritesCount?: number;
   healthProfile?: HealthProfile;
   onOpenHealthSettings?: () => void;
+  onOpenSosCard?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -69,17 +71,20 @@ export const Navbar: React.FC<NavbarProps> = ({
   favoritesCount = 0,
   healthProfile,
   onOpenHealthSettings,
+  onOpenSosCard,
 }) => {
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [customLangInput, setCustomLangInput] = useState('');
   const { t, isTranslatingUi } = useUiTranslation(currentLang);
+  const { isCompactPhone, isMobile } = useAdaptiveViewport();
   const isAr = String(currentLang || '').toLowerCase().startsWith('ar');
   const BackArrow = isAr ? ArrowRight : ArrowLeft;
 
   const primaryNavItems: { id: ActiveTab; label: string }[] = [
     { id: 'matchmaker', label: t.nav.matchmaker },
+    { id: 'transport', label: isAr ? 'المواصلات والعبارات' : 'Ferries & Transit' },
     { id: 'wellness', label: t.nav.wellness || (isAr ? 'خطة الصحة والوزن' : 'Health & Weight Planner') },
     { id: 'explore', label: t.nav.explore },
     { id: 'dishes', label: t.nav.dishes },
@@ -152,24 +157,34 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#061325]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#163256] transition-colors print:hidden">
       <div className="aegean-meander-border w-full" />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="aegea-adaptive-container">
         {/* Top Row: Brand Lockup & App Utilities */}
-        <div className="flex items-center justify-between gap-3 h-16">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-3 h-14 sm:h-16">
           {/* Zone 1: Brand Crest + AEGEA + Smart Guide Subtitle */}
           <button
             type="button"
             onClick={() => handleNavClick('matchmaker')}
-            className="whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D5EAF] rounded-lg py-0.5"
+            className="whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D5EAF] rounded-lg py-0.5 min-w-0"
           >
             <BrandLockup
               brandName={t.navbar.brandShort}
-              subtitle={t.navbar.brandSubtitle || 'Your Smart Guide'}
+              subtitle={isCompactPhone ? '' : t.navbar.brandSubtitle || 'Your Smart Guide'}
             />
           </button>
 
           {/* Zone 2: Primary Action & Compact Utilities */}
-          <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton currentLang={currentLang} />
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {onOpenSosCard && (
+              <button
+                type="button"
+                onClick={onOpenSosCard}
+                className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] sm:text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                title={isAr ? 'بطاقة الطوارئ الطبية SOS' : 'Medical SOS Emergency Card'}
+              >
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                <span>SOS</span>
+              </button>
+            )}
 
             {/* Theme Toggle */}
             <button
@@ -324,15 +339,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 </button>
 
-                {/* Always-Visible Sign Out Button */}
+                {/* Always-Visible Sign Out Button (icon-compact on narrow phones) */}
                 <button
                   type="button"
                   onClick={onSignOut}
-                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   title={t.auth.signOut}
+                  aria-label={t.auth.signOut}
                 >
                   <LogOut className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t.auth.signOut}</span>
+                  <span className={isMobile ? 'sr-only' : 'inline'}>{t.auth.signOut}</span>
                 </button>
 
                 {userMenuOpen && (
@@ -487,7 +503,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Dedicated Full Navigation Strip */}
         <nav
           aria-label="Main Navigation"
-          className="border-t border-slate-100 dark:border-[#163256] py-2 flex items-center justify-between gap-2 overflow-x-auto"
+          className="border-t border-slate-100 dark:border-[#163256] py-1.5 sm:py-2 flex items-center justify-between gap-2 overflow-x-auto scrollbar-none"
         >
           <div className="flex items-center gap-3 sm:gap-5 shrink-0">
             {primaryNavItems.map((item) => (

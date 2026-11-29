@@ -12,10 +12,12 @@ import {
   FavoriteItem,
   FavoriteItemType,
   Language,
+  OfflineVaultEntry,
   User,
 } from '../types';
 import { useUiTranslation } from '../hooks/useTranslatedContent';
 import { PlaceActionLinks } from './PlaceActionLinks';
+import { OfflineVaultPanel } from './OfflineVaultPanel';
 
 interface FavoritesViewProps {
   currentLang: Language;
@@ -24,15 +26,17 @@ interface FavoritesViewProps {
   onRemoveFavorite: (favId: string) => Promise<void>;
   onOpenSignIn: () => void;
   onGoToMatchmaker: () => void;
+  onOpenOfflineGuide?: (entry: OfflineVaultEntry) => void;
 }
 
 export const FavoritesView: React.FC<FavoritesViewProps> = ({
   currentLang,
-  user,
+  user: _user,
   favorites,
   onRemoveFavorite,
-  onOpenSignIn,
+  onOpenSignIn: _onOpenSignIn,
   onGoToMatchmaker,
+  onOpenOfflineGuide,
 }) => {
   const [filterType, setFilterType] = useState<'all' | FavoriteItemType>('all');
   const { t } = useUiTranslation(currentLang);
@@ -226,6 +230,12 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
           })}
         </div>
       )}
+
+      {/* Multi-Trip & Wellness Offline Vault (Feature 3 — Free) */}
+      <OfflineVaultPanel
+        currentLang={currentLang}
+        onOpenGuideEntry={onOpenOfflineGuide}
+      />
     </div>
   );
 };

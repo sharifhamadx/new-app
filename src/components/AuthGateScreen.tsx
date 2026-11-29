@@ -266,7 +266,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
 
       {/* Minimal Header (No Dashboard, No Nav Leaks) */}
       <header className="w-full border-b border-slate-200 dark:border-[#163256] bg-white/95 dark:bg-[#061325]/95 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div className="aegea-adaptive-container h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
           <BrandLockup
             brandName={t.navbar.brandShort}
             subtitle={t.navbar.brandSubtitle || 'Your Smart Guide'}
@@ -335,8 +335,8 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
       </header>
 
       {/* Main Centered Auth Gate */}
-      <main className="flex-1 flex flex-col items-center justify-center px-4 py-8 sm:py-12">
-        <div className="w-full max-w-4xl space-y-5">
+      <main className="flex-1 flex flex-col items-center justify-center aegea-adaptive-container py-6 sm:py-12">
+        <div className="w-full max-w-4xl mx-auto space-y-5">
           {/* Native APK Server URL Setup Card when unconfigured */}
           {isNative && needsServerConfig && (
             <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 space-y-3">

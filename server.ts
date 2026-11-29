@@ -4581,7 +4581,18 @@ app.post('/api/recommend', aiRecommendLimiter, requireSameOriginOrHeader, async 
     region = '',
     dietary = '',
     healthProfile: rawBodyHealth,
+    userCoords: rawUserCoords,
   } = req.body || {};
+
+  const gpsLat = Number(rawUserCoords?.lat);
+  const gpsLng = Number(rawUserCoords?.lng);
+  const hasGpsCoords =
+    Number.isFinite(gpsLat) &&
+    Number.isFinite(gpsLng) &&
+    gpsLat >= -90 &&
+    gpsLat <= 90 &&
+    gpsLng >= -180 &&
+    gpsLng <= 180;
 
   const sessionHealth = securityStore.healthProfiles?.[access.trialId];
   const bodyHealth = rawBodyHealth ? sanitizeHealthProfile(rawBodyHealth) : null;
@@ -4699,7 +4710,7 @@ app.post('/api/recommend', aiRecommendLimiter, requireSameOriginOrHeader, async 
         city: targetCity,
         foodType: targetFood,
         atmosphere: atmosphere === 'any' ? '' : targetAtmosphere,
-        prompt: String(prompt || ''),
+        prompt: `${String(prompt || '')}${hasGpsCoords ? ` near ${gpsLat.toFixed(4)},${gpsLng.toFixed(4)}` : ''}`.trim(),
       });
 
       const searchPrompt = `Today's live date is ${liveDateString}.
@@ -5776,6 +5787,518 @@ Generate EXACTLY ${durationDays} day(s) in "days" where EVERY day has:
       generatedAt: new Date().toISOString(),
     },
   });
+});
+
+// FREE GPS Near-Me Live Place Discovery (Feature 1 — 100% free, zero trial/subscription deductions)
+app.post('/api/nearby', aiRecommendLimiter, requireSameOriginOrHeader, async (req: Request, res: Response) => {
+  const { lat: rawLat, lng: rawLng, cityQuery: rawCityQuery, language = 'en', foodType = '', healthProfile: rawBodyHealth } = req.body || {};
+  let lat = Number(rawLat);
+  let lng = Number(rawLng);
+  const cleanCityQuery = String(rawCityQuery || '').trim();
+
+  if (
+    (!Number.isFinite(lat) || !Number.isFinite(lng) || rawLat === null || rawLat === undefined || rawLat === '') &&
+    cleanCityQuery
+  ) {
+    try {
+      const geoUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(cleanCityQuery)}&format=json&limit=1`;
+      const geoRes = await fetch(geoUrl, {
+        signal: AbortSignal.timeout(2500),
+        headers: { 'User-Agent': 'AEGEA-Travel-Guide/1.0' },
+      });
+      if (geoRes.ok) {
+        const geoRows: any = await geoRes.json();
+        if (Array.isArray(geoRows) && geoRows[0]) {
+          lat = Number(geoRows[0].lat);
+          lng = Number(geoRows[0].lon);
+        }
+      }
+    } catch {
+      // fall through to Athens default below if needed
+    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      const photonFallback = await fetchPhotonLivePlaces(cleanCityQuery, 37.9838, 23.7275, 1);
+      if (photonFallback[0]?.lat && photonFallback[0]?.lng) {
+        lat = photonFallback[0].lat;
+        lng = photonFallback[0].lng;
+      } else {
+        lat = 37.9838;
+        lng = 23.7275;
+      }
+    }
+  }
+
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return res.status(400).json({ error: 'Valid location coordinates or area query are required.' });
+  }
+
+  const langCode = normalizeLanguageCode(String(language || 'en'));
+  const langName = resolveLanguageName(String(language || 'en'));
+  const cleanFood = String(foodType || '').trim();
+  const effectiveHealth = rawBodyHealth
+    ? sanitizeHealthProfile(rawBodyHealth)
+    : { conditions: [], allergiesOrNotes: '', updatedAt: '' };
+  const healthPromptBlock = buildHealthPromptBlock(effectiveHealth);
+
+  // Reverse geocode exact position
+  let detectedArea = `${lat.toFixed(3)}, ${lng.toFixed(3)}`;
+  let detectedCountry = '';
+  try {
+    const revRes = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`,
+      { signal: AbortSignal.timeout(2200), headers: { 'User-Agent': 'AEGEA-Travel-Guide/1.0' } }
+    );
+    if (revRes.ok) {
+      const revData: any = await revRes.json();
+      const addr = revData?.address || {};
+      detectedCountry = String(addr.country_code || '').toUpperCase();
+      detectedArea =
+        String(addr.city || addr.town || addr.village || addr.suburb || addr.municipality || addr.state || '').trim() ||
+        detectedArea;
+    }
+  } catch {
+    // non-fatal reverse geocode fallback
+  }
+
+  // Live nearby venues from Photon + Wiki GeoSearch centered directly on user's GPS
+  const diningQuery = cleanFood ? `${cleanFood} restaurant taverna cafe` : 'restaurant taverna cafe';
+  const [nearDining, nearHotels, nearSites, nearWiki] = await Promise.all([
+    fetchPhotonLivePlaces(`${diningQuery} ${detectedArea}`.trim(), lat, lng, 8),
+    fetchPhotonLivePlaces(`hotel rooms apartments ${detectedArea}`.trim(), lat, lng, 6),
+    fetchPhotonLivePlaces(`museum archaeological monument park beach ${detectedArea}`.trim(), lat, lng, 6),
+    fetchWikiGeoSearchDetailed(lat, lng, 6, langCode === 'ar' ? 'ar' : langCode === 'el' ? 'el' : 'en'),
+  ]);
+
+  const calcDistKm = (vLat?: number, vLng?: number) => {
+    if (typeof vLat !== 'number' || typeof vLng !== 'number') return 9999;
+    const R = 6371;
+    const dLat = ((vLat - lat) * Math.PI) / 180;
+    const dLon = ((vLng - lng) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat * Math.PI) / 180) * Math.cos((vLat * Math.PI) / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  };
+
+  const sortNearby = (list: LiveOsmVenue[]) =>
+    [...list]
+      .sort((a, b) => calcDistKm(a.lat, a.lng) - calcDistKm(b.lat, b.lng))
+      .slice(0, 4);
+
+  const topDining = sortNearby(nearDining);
+  const topHotels = sortNearby(nearHotels);
+  const topSites = sortNearby(nearSites);
+
+  const fmtDist = (vLat?: number, vLng?: number) => {
+    const km = calcDistKm(vLat, vLng);
+    if (!Number.isFinite(km) || km > 500) return '';
+    if (km < 1) {
+      const m = Math.max(20, Math.round(km * 1000));
+      return langCode === 'ar' ? `${m} م من موقعك` : langCode === 'el' ? `${m} μ. από εσάς` : `${m} m away`;
+    }
+    return langCode === 'ar'
+      ? `${km.toFixed(1)} كم من موقعك`
+      : langCode === 'el'
+      ? `${km.toFixed(1)} χλμ. από εσάς`
+      : `${km.toFixed(1)} km away`;
+  };
+
+  const fallbackSummary =
+    langCode === 'ar'
+      ? `نتائج البحث المجاني عبر الـ GPS بالقرب من موقعك الحالي (${detectedArea})${
+          detectedCountry && detectedCountry !== 'GR' ? ' — ملاحظة: موقعك الحالي خارج اليونان، نعرض أقرب الأماكن المسجلة حول إحداثياتك.' : ''
+        }.`
+      : langCode === 'el'
+      ? `Δωρεάν αποτελέσματα GPS κοντά στην τρέχουσα τοποθεσία σας (${detectedArea}).`
+      : `Free live GPS nearby recommendations around your current location (${detectedArea}).`;
+
+  const fallbackResult = {
+    summary: fallbackSummary,
+    guideCategory: 'all' as const,
+    searchedAt: new Date().toISOString(),
+    tavernas: topDining.map((d, idx) => ({
+      id: `gps-t-${idx + 1}`,
+      rank: idx + 1,
+      name: d.name,
+      englishName: d.name,
+      greekName: d.name,
+      region: detectedArea,
+      location: `${d.location}${fmtDist(d.lat, d.lng) ? ` · ${fmtDist(d.lat, d.lng)}` : ''}`,
+      description:
+        langCode === 'ar'
+          ? `مطعم / مقهى قريب من موقعك (${d.category}) في ${d.location}.`
+          : `Nearby ${d.category} located in ${d.location}.`,
+      signatureDishes: cleanFood ? [cleanFood] : ['Greek Salad', 'Grilled Fish'],
+      atmosphere: fmtDist(d.lat, d.lng) || detectedArea,
+      priceLevel: '€€' as const,
+      insiderTip: fmtDist(d.lat, d.lng) || (langCode === 'ar' ? 'قريب جداً من موقعك الحالي عبر GPS' : 'Very close to your current GPS spot'),
+      rating: 4.7,
+      operatingStatus: langCode === 'ar' ? 'متاح بالقرب منك' : 'Nearby Now',
+      openingHours: d.openingHours || '',
+      officialWebsite: d.website || d.osmUrl || '',
+      coordinates: typeof d.lat === 'number' && typeof d.lng === 'number' ? { lat: d.lat, lng: d.lng } : { lat, lng },
+    })),
+    hotels: topHotels.map((h, idx) => ({
+      id: `gps-h-${idx + 1}`,
+      rank: idx + 1,
+      name: h.name,
+      englishName: h.name,
+      greekName: h.name,
+      region: detectedArea,
+      location: `${h.location}${fmtDist(h.lat, h.lng) ? ` · ${fmtDist(h.lat, h.lng)}` : ''}`,
+      category: h.category || 'Hotel',
+      description:
+        langCode === 'ar'
+          ? `مكان إقامة قريب من موقعك الحالي في ${h.location}.`
+          : `Nearby accommodation in ${h.location}.`,
+      amenities: [langCode === 'ar' ? 'موقع قريب عبر GPS' : 'Close GPS distance'],
+      priceLevel: '€€' as const,
+      insiderTip: fmtDist(h.lat, h.lng) || detectedArea,
+      rating: 4.6,
+      operatingStatus: langCode === 'ar' ? 'متاح بالقرب منك' : 'Nearby Now',
+      officialWebsite: h.website || h.osmUrl || '',
+      coordinates: typeof h.lat === 'number' && typeof h.lng === 'number' ? { lat: h.lat, lng: h.lng } : { lat, lng },
+    })),
+    archaeologicalSites: topSites.slice(0, 3).map((s, idx) => ({
+      id: `gps-s-${idx + 1}`,
+      rank: idx + 1,
+      name: s.name,
+      englishName: s.name,
+      greekName: s.name,
+      region: detectedArea,
+      location: `${s.location}${fmtDist(s.lat, s.lng) ? ` · ${fmtDist(s.lat, s.lng)}` : ''}`,
+      era: s.category || 'Landmark',
+      description:
+        nearWiki[idx]?.extract ||
+        (langCode === 'ar'
+          ? `معلم أو نقطة جذب قريبة من موقعك في ${s.location}.`
+          : `Notable landmark near your position in ${s.location}.`),
+      highlights: [fmtDist(s.lat, s.lng) || detectedArea],
+      bestTimeToVisit: langCode === 'ar' ? 'الصباح أو قبل الغروب' : 'Morning or golden hour',
+      insiderTip: fmtDist(s.lat, s.lng) || detectedArea,
+      nearbyTavernaSuggestion: topDining[0]?.name || '',
+      officialWebsite: s.website || s.osmUrl || '',
+      coordinates: typeof s.lat === 'number' && typeof s.lng === 'number' ? { lat: s.lat, lng: s.lng } : { lat, lng },
+    })),
+    dishes: [],
+    hiddenGems: [],
+    localPhrases: [
+      {
+        greek: 'Πού είναι το πιο κοντινό εστιατόριο;',
+        phonetic: 'Pou einai to pio kontino estiatorio?',
+        translation: langCode === 'ar' ? 'أين أقرب مطعم هنا؟' : 'Where is the closest restaurant?',
+        meaning: langCode === 'ar' ? 'السؤال عن أقرب مكان للأكل حولك' : 'Asking for the closest place to eat',
+      },
+    ],
+    groundingSources: [
+      ...topDining.slice(0, 2).map((d) => ({ title: d.name, uri: d.website || d.osmUrl })).filter((x) => x.uri),
+      ...topHotels.slice(0, 1).map((h) => ({ title: h.name, uri: h.website || h.osmUrl })).filter((x) => x.uri),
+    ],
+  };
+
+  // Optional AI enrichment when GEMINI_API_KEY is available
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (apiKey && (topDining.length > 0 || topHotels.length > 0)) {
+    try {
+      const ai = createServerGeminiClient(apiKey, 'v1beta', 16000);
+      const gpsPrompt = `The user is currently at GPS (${lat.toFixed(5)}, ${lng.toFixed(5)}) in "${detectedArea}".
+Using ONLY these verified nearby places (sorted closest-first), enrich descriptions & dining tips in fluent ${langName}, factoring in user's health needs:
+${healthPromptBlock}
+
+Nearby dining: ${JSON.stringify(topDining.slice(0, 4).map((d) => ({ name: d.name, loc: d.location, dist: fmtDist(d.lat, d.lng) })))}
+Nearby stays: ${JSON.stringify(topHotels.slice(0, 3).map((h) => ({ name: h.name, loc: h.location, dist: fmtDist(h.lat, h.lng) })))}
+Nearby sights: ${JSON.stringify(topSites.slice(0, 3).map((s) => ({ name: s.name, loc: s.location, dist: fmtDist(s.lat, s.lng) })))}
+
+Output JSON matching the matchmaker schema cleanly with accurate "summary" in ${langName}. Keep exact venue names & distances.`;
+
+      const aiRes = await callGeminiWithFallback(ai, {
+        models: ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'],
+        contents: gpsPrompt,
+        responseSchema: MATCHMAKER_RESPONSE_SCHEMA,
+        maxPasses: 1,
+        totalBudgetMs: 12000,
+        perAttemptTimeoutMs: 11000,
+      });
+      const parsedAi = extractAndParseJSON(aiRes.text || '{}');
+      if (parsedAi && Array.isArray(parsedAi.tavernas) && parsedAi.tavernas.length > 0) {
+        return res.json({
+          detectedCity: detectedArea,
+          coords: { lat, lng },
+          result: {
+            ...fallbackResult,
+            ...parsedAi,
+            tavernas: parsedAi.tavernas.map((t: any, i: number) => ({
+              ...t,
+              coordinates: fallbackResult.tavernas[i]?.coordinates || { lat, lng },
+              officialWebsite: t.officialWebsite || fallbackResult.tavernas[i]?.officialWebsite || '',
+            })),
+            hotels: (parsedAi.hotels || fallbackResult.hotels).map((h: any, i: number) => ({
+              ...h,
+              coordinates: fallbackResult.hotels[i]?.coordinates || { lat, lng },
+              officialWebsite: h.officialWebsite || fallbackResult.hotels[i]?.officialWebsite || '',
+            })),
+            archaeologicalSites: (parsedAi.archaeologicalSites || fallbackResult.archaeologicalSites).map(
+              (s: any, i: number) => ({
+                ...s,
+                coordinates: fallbackResult.archaeologicalSites[i]?.coordinates || { lat, lng },
+                officialWebsite: s.officialWebsite || fallbackResult.archaeologicalSites[i]?.officialWebsite || '',
+              })
+            ),
+            groundingSources: fallbackResult.groundingSources,
+            searchedAt: new Date().toISOString(),
+          },
+        });
+      }
+    } catch {
+      // gracefully fall back to instant live OSM nearby payload
+    }
+  }
+
+  return res.json({
+    detectedCity: detectedArea,
+    coords: { lat, lng },
+    result: fallbackResult,
+  });
+});
+
+const TRANSPORT_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    summary: { type: Type.STRING },
+    routes: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          mode: { type: Type.STRING },
+          operator: { type: Type.STRING },
+          routeTitle: { type: Type.STRING },
+          departurePoint: { type: Type.STRING },
+          arrivalPoint: { type: Type.STRING },
+          estimatedDuration: { type: Type.STRING },
+          estimatedCostEur: { type: Type.STRING },
+          frequencyOrSchedule: { type: Type.STRING },
+          practicalTip: { type: Type.STRING },
+          bookingUrl: { type: Type.STRING },
+        },
+        required: [
+          'id',
+          'mode',
+          'operator',
+          'routeTitle',
+          'departurePoint',
+          'arrivalPoint',
+          'estimatedDuration',
+          'estimatedCostEur',
+          'frequencyOrSchedule',
+          'practicalTip',
+        ],
+      },
+    },
+    importantTips: { type: Type.ARRAY, items: { type: Type.STRING } },
+  },
+  required: ['summary', 'routes', 'importantTips'],
+};
+
+// FREE Greece Transport & Ferry Assistant Endpoint (Feature 4 — 100% free)
+app.post('/api/transport-guide', aiRecommendLimiter, requireSameOriginOrHeader, async (req: Request, res: Response) => {
+  const { from = 'Athens Airport (ATH)', to = 'Santorini (Thira)', travelMode = 'all', language = 'en' } =
+    req.body || {};
+  const cleanFrom = String(from || 'Athens').trim().slice(0, 120);
+  const cleanTo = String(to || 'Santorini').trim().slice(0, 120);
+  const langCode = normalizeLanguageCode(String(language || 'en'));
+  const langName = resolveLanguageName(String(language || 'en'));
+
+  const isIslandDest = /santorini|thira|mykonos|paros|naxos|milos|crete|heraklion|chania|rhodes|kos|corfu|zakynthos|skiathos|lesvos|syros/i.test(
+    `${cleanFrom} ${cleanTo}`
+  );
+  const isAirport = /airport|ath|eleftherios/i.test(`${cleanFrom} ${cleanTo}`);
+
+  const fallbackGuide = {
+    from: cleanFrom,
+    to: cleanTo,
+    summary:
+      langCode === 'ar'
+        ? `دليل المواصلات المقترح من «${cleanFrom}» إلى «${cleanTo}» يشمل ${
+            isIslandDest ? 'العبارات البحرية السريعة والكلاسيكية من ميناء بيريوس/رافينا' : 'المترو والحافلات السريعة وKTEL'
+          } مع الأسعار التقريبية باليورو.`
+        : `Recommended transit & ferry routes from ${cleanFrom} to ${cleanTo} with estimated Euro fares and departure points.`,
+    routes: [
+      ...(isAirport
+        ? [
+            {
+              id: 'tr-metro-x95',
+              mode: 'metro' as const,
+              operator: 'OASA / STASY Athens Metro Line 3 & Express Bus',
+              routeTitle:
+                langCode === 'ar'
+                  ? 'مترو الخط الأزرق (Line 3) أو حافلة X95 / X96 24 ساعة'
+                  : 'Athens Metro Line 3 or 24/7 Express Bus X95/X96',
+              departurePoint: cleanFrom,
+              arrivalPoint: 'Syntagma Square / Piraeus Port',
+              estimatedDuration: '40–65 min',
+              estimatedCostEur: '€5.50 (Bus) – €9.00 (Metro)',
+              frequencyOrSchedule: langCode === 'ar' ? 'المترو كل 36 دقيقة · الحافلة X95/X96 تعمل 24 ساعة' : 'Metro every 36m · Express Buses run 24/7',
+              practicalTip:
+                langCode === 'ar'
+                  ? 'إذا وصلت متأخراً ليلاً بعد توقف المترو، استخدم حافلة X95 للمركز أو X96 لميناء بيريوس مباشرة.'
+                  : 'If arriving late at night after Metro hours, X95 goes to Syntagma and X96 goes direct to Piraeus Port.',
+              bookingUrl: 'https://www.oasa.gr/en/',
+            },
+          ]
+        : []),
+      ...(isIslandDest
+        ? [
+            {
+              id: 'tr-ferry-conventional',
+              mode: 'ferry' as const,
+              operator: 'Blue Star Ferries / Minoan / ANEK',
+              routeTitle:
+                langCode === 'ar'
+                  ? `عبارة كلاسيكية مريحة إلى ${cleanTo}`
+                  : `Conventional Car & Passenger Ferry to ${cleanTo}`,
+              departurePoint: 'Piraeus Port (Gates E1–E9)',
+              arrivalPoint: cleanTo,
+              estimatedDuration: '5–8 hrs',
+              estimatedCostEur: '€42–€58',
+              frequencyOrSchedule: langCode === 'ar' ? 'رحلات صباحية ومسائية يومياً' : 'Daily morning & evening sailings',
+              practicalTip:
+                langCode === 'ar'
+                  ? 'تأكد من رقم البوابة (Gate E) على التذكرة واصل قبل الإقلاع بـ 45 دقيقة.'
+                  : 'Check your exact Gate (E1–E9) on your e-ticket and arrive 45 minutes early.',
+              bookingUrl: 'https://www.ferryhopper.com/en/',
+            },
+            {
+              id: 'tr-ferry-highspeed',
+              mode: 'ferry' as const,
+              operator: 'SeaJets / Hellenic Seaways Highspeed',
+              routeTitle:
+                langCode === 'ar'
+                  ? `عبارة سريعة (High-Speed Catamaran) إلى ${cleanTo}`
+                  : `High-Speed Catamaran Ferry to ${cleanTo}`,
+              departurePoint: 'Piraeus Port or Rafina Port',
+              arrivalPoint: cleanTo,
+              estimatedDuration: '2.5–4.5 hrs',
+              estimatedCostEur: '€75–€98',
+              frequencyOrSchedule: langCode === 'ar' ? 'متكررة يومياً في المواسم السياحية' : 'Frequent daily departures in season',
+              practicalTip:
+                langCode === 'ar'
+                  ? 'أسرع بكثير لكنها تتأثر برياح بحر إيجة القوية — مثالية لتوفير الوقت.'
+                  : 'Cuts travel time nearly in half compared to conventional ferries.',
+              bookingUrl: 'https://www.ferryhopper.com/en/',
+            },
+          ]
+        : [
+            {
+              id: 'tr-ktel-bus',
+              mode: 'bus' as const,
+              operator: 'KTEL Intercity Coaches / Hellenic Train',
+              routeTitle:
+                langCode === 'ar'
+                  ? `حافلة KTEL السريعة أو القطار إلى ${cleanTo}`
+                  : `KTEL Express Coach or Rail to ${cleanTo}`,
+              departurePoint: cleanFrom,
+              arrivalPoint: cleanTo,
+              estimatedDuration: '1.5–4.5 hrs',
+              estimatedCostEur: '€15–€45',
+              frequencyOrSchedule: langCode === 'ar' ? 'كل ساعة إلى ساعتين يومياً' : 'Hourly to every 2 hours daily',
+              practicalTip:
+                langCode === 'ar'
+                  ? 'احجز التذكرة أونلاين أو في المحطة قبل 30 دقيقة من موعد التحرك.'
+                  : 'Book seats online or at the station kiosk 30 mins before departure.',
+              bookingUrl: 'https://www.hellenictrain.gr/en',
+            },
+          ]),
+      {
+        id: 'tr-taxi',
+        mode: 'taxi' as const,
+        operator: 'Freenow / Official Metered Greek Taxi',
+        routeTitle: langCode === 'ar' ? 'تاكسي خاص مرخص بعداد رسمي' : 'Official Licensed Metered Taxi',
+        departurePoint: cleanFrom,
+        arrivalPoint: cleanTo,
+        estimatedDuration: isIslandDest ? 'To Port / Airport 35–50m' : 'Door-to-door direct',
+        estimatedCostEur: isAirport ? '€40 fixed day / €55 night (ATH↔Center)' : '€12–€35 (local city)',
+        frequencyOrSchedule: '24/7 On-Demand',
+        practicalTip:
+          langCode === 'ar'
+            ? 'اطلب عبر تطبيق Freenow لضمان المسار والسعر باليورو.'
+            : 'Use Freenow app to confirm pickup, route, and transparent metered fare.',
+        bookingUrl: 'https://www.free-now.com/gr-en/',
+      },
+    ],
+    importantTips:
+      langCode === 'ar'
+        ? [
+            'تذكر مسح تذكرة المترو أو الحافلة (ATH.ENA Ticket) عند البوابة قبل الصعود.',
+            'في عبارات اليونان، تختلف بوابات ميناء بيريوس (E1–E10) عن ميناء رافينا — راجع التذكرة جيداً.',
+          ]
+        : [
+            'Always validate your ATH.ENA Metro/Bus ticket at the electronic gate before boarding.',
+            'Confirm whether your island ferry departs from Piraeus Port or Rafina Port before booking transport.',
+          ],
+    officialLinks: [
+      { label: 'Ferryhopper (All Greek Ferries)', url: 'https://www.ferryhopper.com/en/' },
+      { label: 'OASA Athens Metro & Airport Buses', url: 'https://www.oasa.gr/en/' },
+      { label: 'Hellenic Train (Intercity Rail)', url: 'https://www.hellenictrain.gr/en' },
+    ],
+    generatedAt: new Date().toISOString(),
+  };
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (apiKey) {
+    try {
+      const ai = createServerGeminiClient(apiKey, 'v1beta', 16000);
+      const tPrompt = `Provide a practical, accurate real-world public transport & ferry route plan in Greece:
+From: "${cleanFrom}"
+To: "${cleanTo}"
+Preferred Mode: "${travelMode}"
+Output Language: ${langName}
+
+Include real operators (OASA Metro, X95/X96/X93 Express Buses, Blue Star Ferries, SeaJets, Hellenic Seaways, KTEL, Hellenic Train, Freenow taxi), realistic durations, Euro prices, port/station names (e.g. Piraeus Gates or Rafina), schedules, and helpful tips in fluent ${langName}. Keep bookingUrl as real https links (ferryhopper.com, oasa.gr, hellenictrain.gr, ktel) or empty string.`;
+
+      const gRes = await callGeminiWithFallback(ai, {
+        models: ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'],
+        contents: tPrompt,
+        responseSchema: TRANSPORT_RESPONSE_SCHEMA,
+        maxPasses: 1,
+        totalBudgetMs: 12000,
+        perAttemptTimeoutMs: 11000,
+      });
+      const parsed = extractAndParseJSON(gRes.text || '{}');
+      if (parsed && Array.isArray(parsed.routes) && parsed.routes.length > 0) {
+        return res.json({
+          guide: {
+            from: cleanFrom,
+            to: cleanTo,
+            summary: parsed.summary || fallbackGuide.summary,
+            routes: parsed.routes.slice(0, 6).map((r: any, idx: number) => ({
+              ...r,
+              id: r.id || `tr-${idx + 1}`,
+              mode: ['ferry', 'metro', 'bus', 'train', 'taxi'].includes(String(r.mode).toLowerCase())
+                ? String(r.mode).toLowerCase()
+                : 'bus',
+              bookingUrl: sanitizeHttpUrl(String(r.bookingUrl || '')),
+            })),
+            importantTips: Array.isArray(parsed.importantTips) ? parsed.importantTips.slice(0, 5) : fallbackGuide.importantTips,
+            officialLinks: fallbackGuide.officialLinks,
+            generatedAt: new Date().toISOString(),
+          },
+        });
+      }
+    } catch {
+      // gracefully return reliable deterministic route guide
+    }
+  }
+
+  return res.json({ guide: fallbackGuide });
 });
 
 // B2B Partner Inquiry Endpoint (stored privately in admin inbox; never leaks personal contact details)

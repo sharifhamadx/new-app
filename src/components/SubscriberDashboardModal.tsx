@@ -29,6 +29,8 @@ import {
   Mail,
   RotateCcw,
   HeartPulse,
+  MessageCircle,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface SubscriberControlCenterProps {
@@ -46,7 +48,7 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
   const [subscribers, setSubscribers] = useState<FirestoreUserRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [filterStatus, setFilterStatus] = useState<'all' | ApprovalStatus>('pending');
+  const [filterStatus, setFilterStatus] = useState<'all' | ApprovalStatus | 'expiring'>('pending');
   const [searchQuery, setSearchQuery] = useState('');
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [planDrafts, setPlanDrafts] = useState<Record<string, SubscriptionPlan>>({});
@@ -111,22 +113,42 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
     void loadSubscribers();
   }, [loadSubscribers]);
 
+  const getDaysRemaining = (iso?: string): number | null => {
+    if (!iso) return null;
+    const ms = new Date(iso).getTime();
+    if (!Number.isFinite(ms)) return null;
+    return Math.ceil((ms - Date.now()) / 86400000);
+  };
+
+  const isExpiringOrExpiredSub = (s: FirestoreUserRecord): boolean => {
+    const mainDays = s.subscriptionExpiresAt ? getDaysRemaining(s.subscriptionExpiresAt) : null;
+    const wellDays = s.wellnessAddonExpiresAt ? getDaysRemaining(s.wellnessAddonExpiresAt) : null;
+    return (mainDays !== null && mainDays <= 5) || (wellDays !== null && wellDays <= 5);
+  };
+
   const counts = useMemo(() => {
     const pending = subscribers.filter((s) => s.approvalStatus === 'pending').length;
     const approved = subscribers.filter((s) => s.approvalStatus === 'approved').length;
     const rejected = subscribers.filter((s) => s.approvalStatus === 'rejected').length;
+    const expiring = subscribers.filter((s) => isExpiringOrExpiredSub(s)).length;
     return {
       total: subscribers.length,
       pending,
       approved,
       rejected,
+      expiring,
     };
   }, [subscribers]);
 
   const filteredSubscribers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return subscribers.filter((s) => {
-      const matchesTab = filterStatus === 'all' || s.approvalStatus === filterStatus;
+      const matchesTab =
+        filterStatus === 'all'
+          ? true
+          : filterStatus === 'expiring'
+          ? isExpiringOrExpiredSub(s)
+          : s.approvalStatus === filterStatus;
       if (!matchesTab) return false;
       if (!q) return true;
       return (
@@ -276,7 +298,7 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <div className="p-3.5 rounded-xl bg-white dark:bg-[#0B1D36] border border-slate-200 dark:border-[#163256]">
           <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
             {isAr ? 'إجمالي المسجلين' : 'Total Accounts'}
@@ -299,6 +321,14 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
           </p>
           <p className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
             {counts.approved}
+          </p>
+        </div>
+        <div className="p-3.5 rounded-xl bg-orange-50/80 dark:bg-orange-950/30 border border-orange-300 dark:border-orange-800">
+          <p className="text-[11px] font-semibold text-orange-800 dark:text-orange-300">
+            {isAr ? 'قريبة الانتهاء / منتهي' : 'Expiring / Expired'}
+          </p>
+          <p className="text-2xl font-extrabold text-orange-700 dark:text-orange-400 tabular-nums mt-0.5">
+            {counts.expiring}
           </p>
         </div>
         <div className="p-3.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
@@ -325,6 +355,7 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
             [
               { id: 'pending', labelAr: `بانتظار التفعيل (${counts.pending})`, labelEn: `Pending (${counts.pending})` },
               { id: 'approved', labelAr: `المفعّلون (${counts.approved})`, labelEn: `Approved (${counts.approved})` },
+              { id: 'expiring', labelAr: `قريبة الانتهاء (${counts.expiring})`, labelEn: `Expiring (${counts.expiring})` },
               { id: 'rejected', labelAr: `الموقوفون (${counts.rejected})`, labelEn: `Suspended (${counts.rejected})` },
               { id: 'all', labelAr: `الكل (${counts.total})`, labelEn: `All (${counts.total})` },
             ] as const
@@ -455,22 +486,58 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
                       {sub.approvalStatus === 'approved' ? '∞' : `${Math.max(0, Math.min(2, sub.searchesRemaining ?? 0))}/2`}
                     </strong>
                   </span>
-                  {sub.subscriptionExpiresAt && (
-                    <span>
-                      {isAr ? 'ينتهي في:' : 'Expires:'}{' '}
-                      <strong className="text-emerald-700 dark:text-emerald-400">
-                        {formatDate(sub.subscriptionExpiresAt)}
-                      </strong>
-                    </span>
-                  )}
-                  {sub.wellnessAddonActive && sub.wellnessAddonExpiresAt && (
-                    <span>
-                      {isAr ? 'انتهاء الخطة الصحية:' : 'Wellness Exp:'}{' '}
-                      <strong className="text-[#0D5EAF] dark:text-sky-300">
-                        {formatDate(sub.wellnessAddonExpiresAt)}
-                      </strong>
-                    </span>
-                  )}
+                  {sub.subscriptionExpiresAt && (() => {
+                    const days = getDaysRemaining(sub.subscriptionExpiresAt);
+                    const isSoonOrOver = days !== null && days <= 5;
+                    return (
+                      <span className="inline-flex items-center gap-1">
+                        {isSoonOrOver && <AlertTriangle className="w-3 h-3 text-orange-600" />}
+                        {isAr ? 'ينتهي في:' : 'Expires:'}{' '}
+                        <strong
+                          className={
+                            days !== null && days <= 0
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : isSoonOrOver
+                              ? 'text-orange-600 dark:text-orange-400'
+                              : 'text-emerald-700 dark:text-emerald-400'
+                          }
+                        >
+                          {formatDate(sub.subscriptionExpiresAt)}
+                          {days !== null
+                            ? days <= 0
+                              ? isAr
+                                ? ' (منتهي)'
+                                : ' (Expired)'
+                              : isAr
+                              ? ` (متبقي ${days} يوم)`
+                              : ` (${days}d left)`
+                            : ''}
+                        </strong>
+                      </span>
+                    );
+                  })()}
+                  {sub.wellnessAddonActive && sub.wellnessAddonExpiresAt && (() => {
+                    const wDays = getDaysRemaining(sub.wellnessAddonExpiresAt);
+                    return (
+                      <span>
+                        {isAr ? 'انتهاء الخطة الصحية:' : 'Wellness Exp:'}{' '}
+                        <strong
+                          className={
+                            wDays !== null && wDays <= 5
+                              ? 'text-orange-600 dark:text-orange-400'
+                              : 'text-[#0D5EAF] dark:text-sky-300'
+                          }
+                        >
+                          {formatDate(sub.wellnessAddonExpiresAt)}
+                          {wDays !== null && wDays <= 5
+                            ? isAr
+                              ? ` (${wDays <= 0 ? 'منتهي' : `متبقي ${wDays} ي`})`
+                              : ` (${wDays <= 0 ? 'Expired' : `${wDays}d`})`
+                            : ''}
+                        </strong>
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 {/* Admin Action Row */}
@@ -559,6 +626,56 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
                         <RotateCcw className="w-3.5 h-3.5" />
                       </button>
                     )}
+
+                    {/* Quick 1-click Admin Notification: WhatsApp & Email */}
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        isAr
+                          ? `مرحباً ${sub.displayName} (${sub.email})، معك إدارة تطبيق AEGEA:\n${
+                              isExpiringOrExpiredSub(sub)
+                                ? `نود تذكيرك بأن باقتك (${formatPlanLabel(sub.subscriptionPlan)}) قريبة من الانتهاء (${formatDate(
+                                    sub.subscriptionExpiresAt
+                                  )}). يمكنك التجديد بسهولة الآن.`
+                                : sub.approvalStatus === 'approved'
+                                ? `تم تفعيل باقتك (${formatPlanLabel(sub.subscriptionPlan)}) بنجاح حتى ${formatDate(
+                                    sub.subscriptionExpiresAt
+                                  )}. رحلة سعيدة في اليونان!`
+                                : `شكراً لتسجيلك في AEGEA (${sub.email}). حسابك جاهز للتفعيل بعد تأكيد الاشتراك.`
+                            }`
+                          : `Hello ${sub.displayName} (${sub.email}), AEGEA Admin here: ${
+                              isExpiringOrExpiredSub(sub)
+                                ? `Friendly reminder that your ${formatPlanLabel(sub.subscriptionPlan)} plan expires on ${formatDate(
+                                    sub.subscriptionExpiresAt
+                                  )}.`
+                                : `Your AEGEA account (${formatPlanLabel(sub.subscriptionPlan)}) status update.`
+                            }`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={isAr ? 'إرسال تنبيه/رسالة عبر واتساب' : 'Send WhatsApp notice'}
+                      className="px-2.5 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'تنبيه واتساب' : 'WA Alert'}</span>
+                    </a>
+
+                    <a
+                      href={`mailto:${encodeURIComponent(sub.email)}?subject=${encodeURIComponent(
+                        isAr ? 'إشعار اشتراك تطبيق AEGEA' : 'AEGEA Subscription Notice'
+                      )}&body=${encodeURIComponent(
+                        isAr
+                          ? `مرحباً ${sub.displayName}،\nحالة اشتراكك (${formatPlanLabel(sub.subscriptionPlan)}) — تاريخ الانتهاء: ${formatDate(
+                              sub.subscriptionExpiresAt
+                            )}.\nفريق AEGEA`
+                          : `Hello ${sub.displayName},\nYour AEGEA plan (${formatPlanLabel(sub.subscriptionPlan)}) expires on ${formatDate(
+                              sub.subscriptionExpiresAt
+                            )}.\nAEGEA Team`
+                      )}`}
+                      title={isAr ? 'مراسلة المشترك بالبريد' : 'Send Email'}
+                      className="p-2 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-[#0D5EAF] dark:text-sky-300 hover:bg-sky-100"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                    </a>
                   </div>
                 </div>
               </div>

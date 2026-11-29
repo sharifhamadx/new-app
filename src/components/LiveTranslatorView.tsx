@@ -1119,48 +1119,48 @@ export const LiveTranslatorView: React.FC<LiveTranslatorViewProps> = ({
       {/* Header & Workspace Mode Switch */}
       <section className="bg-white dark:bg-[#0B1D36] rounded-2xl border border-slate-200 dark:border-[#163256] overflow-hidden">
         <div className="aegean-meander-border w-full" />
-        <div className="p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-          <div className="space-y-2 max-w-3xl">
+        <div className="p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-4 sm:gap-6">
+          <div className="space-y-2 max-w-3xl min-w-0">
             <div className="text-xs font-bold text-[#0D5EAF] dark:text-sky-400">
               {tr.kicker}
             </div>
             <h1
-              className="font-editorial text-2xl sm:text-4xl font-bold text-[#082F5E] dark:text-white leading-tight"
+              className="font-editorial text-xl sm:text-3xl lg:text-4xl font-bold text-[#082F5E] dark:text-white leading-tight"
               style={{ textWrap: 'balance' }}
             >
               {tr.title}
             </h1>
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="text-xs sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               {tr.subtitle}
             </p>
           </div>
 
           {/* Primary Segmented Control: Camera vs Voice */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1.5 bg-slate-100 dark:bg-[#061325] rounded-xl shrink-0 border border-slate-200 dark:border-[#163256]">
+          <div className="grid grid-cols-1 sm:flex items-center gap-1.5 p-1.5 bg-slate-100 dark:bg-[#061325] rounded-xl w-full lg:w-auto shrink-0 border border-slate-200 dark:border-[#163256]">
             <button
               type="button"
               onClick={() => setSubMode('camera')}
-              className={`min-h-[44px] px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`min-h-[44px] px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                 subMode === 'camera'
                   ? 'bg-[#0D5EAF] text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:text-[#082F5E] dark:hover:text-white'
               }`}
             >
               <Camera className="w-4 h-4 shrink-0" />
-              <span>{tr.cameraTab}</span>
+              <span className="truncate">{tr.cameraTab}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSubMode('voice')}
-              className={`min-h-[44px] px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`min-h-[44px] px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                 subMode === 'voice'
                   ? 'bg-[#0D5EAF] text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:text-[#082F5E] dark:hover:text-white'
               }`}
             >
               <Mic className="w-4 h-4 shrink-0" />
-              <span>{tr.voiceTab}</span>
+              <span className="truncate">{tr.voiceTab}</span>
             </button>
           </div>
         </div>
