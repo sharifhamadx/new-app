@@ -465,6 +465,54 @@ export interface TransportGuideResult {
   generatedAt: string;
 }
 
+export interface DailyNotificationPrefs {
+  enabled: boolean;
+  scheduledTime: string; // "HH:MM" 24h e.g. "08:00"
+  city: string;
+  reminderType: 'both' | 'landmark' | 'restaurant';
+  customPlaceName?: string;
+  includeWeatherReport: boolean;
+  includeHealthFoodTip: boolean;
+  lastFiredDateKey?: string;
+}
+
+export interface DailyBriefingReport {
+  dateKey: string;
+  generatedAt: string;
+  city: string;
+  scheduledTime: string;
+  weatherReport: {
+    temperatureC: number;
+    tempMinC: number;
+    tempMaxC: number;
+    windKmh: number;
+    conditionText: string;
+    summaryReport: string;
+    clothingTip: string;
+    isIslandOrCoast: boolean;
+    sunrise?: string;
+    sunset?: string;
+  };
+  placeReminder: {
+    kind: 'landmark' | 'restaurant';
+    name: string;
+    greekName?: string;
+    area: string;
+    bestTime: string;
+    reason: string;
+  };
+  healthFoodAdvice?: {
+    active: boolean;
+    conditionsSummary: string;
+    recommendedDish: string;
+    greekDishName: string;
+    nutritionReason: string;
+    avoidNote: string;
+  } | null;
+  notificationTitle: string;
+  notificationBody: string;
+}
+
 export type ActiveTab =
   | 'matchmaker'
   | 'transport'

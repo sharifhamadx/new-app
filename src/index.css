@@ -55,13 +55,22 @@ body {
   display: none;
 }
 
-/* Keep small phones (< 400px) crisp and prevent long links/tables from overflowing */
-[data-device="compact-phone"] body {
+/* Keep small, refined, comfortable typography across compact phones, phones, and desktop */
+html {
   font-size: 14px;
 }
 
+[data-device="compact-phone"] html,
+[data-device="compact-phone"] body {
+  font-size: 12.5px;
+}
+
+[data-device="phone"] body {
+  font-size: 13px;
+}
+
 [data-device="compact-phone"] .aegea-card-pad {
-  padding: 1rem;
+  padding: 0.875rem;
 }
 
 .font-editorial {

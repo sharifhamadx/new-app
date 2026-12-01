@@ -28,7 +28,6 @@ import { DailyPicksSpotlight } from './DailyPicksSpotlight';
 import {
   DarkNavyGeometricBackdrop,
   ThreeSquareMotif,
-  OrbitalLogoMedallion,
   FeatureIconTile,
 } from './AegeanGeometricSection';
 import {
@@ -1678,161 +1677,144 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
   const isArHero = String(currentLang || '').toLowerCase().startsWith('ar');
 
   return (
-    <div className="space-y-10 pb-16">
-      {/* Screenshot 1-Matched Midnight Navy Geometric Hero Showcase + Circular White Medallion */}
+    <div className="space-y-6 pb-12">
+      {/* Clean Compact Midnight Navy Geometric Hero (Middle Logo Crest Removed) */}
       <section className="print:hidden">
-        <DarkNavyGeometricBackdrop className="rounded-3xl border border-[#1E3354] shadow-2xl">
-          <div className="p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            {/* Hero Text & Actions */}
-            <div className="lg:col-span-7 space-y-5 text-start">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 text-sky-300 text-xs font-bold">
-                  <ThreeSquareMotif className="w-8 h-5" />
-                  <span>{t.matchmaker.heroKicker}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-slate-300 font-medium">{todayFormatted}</span>
-                </div>
-              </div>
-
-              <h1 className="font-editorial text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-tight text-balance">
-                {t.matchmaker.heroTitle}
-              </h1>
-
-              <p className="text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed">
-                {t.matchmaker.heroSubtitle}
-              </p>
-
-              {/* Hero Action Buttons */}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={handleGpsNearbySearch}
-                  disabled={isLoadingGpsNearby}
-                  className="px-5 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-[#061325] font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
-                >
-                  {isLoadingGpsNearby ? (
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  ) : (
-                    <Navigation className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>
-                    {isLoadingGpsNearby
-                      ? isArHero
-                        ? 'جاري تحديد موقعك...'
-                        : 'Locating GPS...'
-                      : isArHero
-                      ? 'الأماكن القريبة الآن (GPS مجاني)'
-                      : 'Near Me Now (Free GPS)'}
-                  </span>
-                </button>
-
-                {onOpenTranslator && (
-                  <button
-                    type="button"
-                    onClick={onOpenTranslator}
-                    className="px-4 py-3 rounded-xl border border-sky-400/40 bg-white/5 hover:bg-white/10 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Languages className="w-4 h-4 text-sky-300 shrink-0" />
-                    <span>{t.nav.translator || 'Live Translator'}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Account Status Strip */}
-              <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
-                {user && !user.isGuest ? (
-                  user.isAdmin ? (
-                    <p className="text-xs sm:text-sm font-bold text-emerald-400">
-                      {t.matchmaker.adminUnlimitedNotice}
-                    </p>
-                  ) : user.isPremium ? (
-                    <p className="text-xs sm:text-sm font-bold text-sky-300">
-                      {t.matchmaker.vipUnlimitedNotice}
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-3 w-full">
-                      <span
-                        className={`text-xs sm:text-sm font-semibold ${
-                          user.emailVerified !== false &&
-                          user.approvalStatus !== 'rejected' &&
-                          trialsRemaining > 0
-                            ? 'text-sky-200'
-                            : 'text-amber-300'
-                        }`}
-                      >
-                        {user.emailVerified === false
-                          ? t.auth.verifyEmailTitle
-                          : user.approvalStatus === 'rejected'
-                          ? t.auth.rejectedTitle
-                          : trialsRemaining > 0
-                          ? `${t.monetization.freeSearchesLeftTemplate.replace('{count}', String(trialsRemaining))} · ${t.auth.pendingApprovalTitle}`
-                          : t.monetization.outOfSearchesTitle}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={user.emailVerified === false ? onOpenSignIn : onOpenPremium}
-                        className="px-3.5 py-2 bg-[#0D5EAF] hover:bg-[#1D74D2] text-white rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer"
-                      >
-                        {user.emailVerified === false
-                          ? t.auth.refreshStatusBtn
-                          : trialsRemaining > 0
-                          ? t.monetization.upgradeButton
-                          : t.auth.subscribeWhatsappBtn}
-                      </button>
-                    </div>
-                  )
-                ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-3 w-full">
-                    <span className="text-xs sm:text-sm text-slate-300">
-                      {t.auth.signInPrompt}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={onOpenSignIn}
-                      className="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-[#061325] rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                    >
-                      {t.auth.signInWithGoogle}
-                    </button>
-                  </div>
-                )}
+        <DarkNavyGeometricBackdrop className="rounded-2xl border border-[#1E3354] shadow-lg">
+          <div className="p-4 sm:p-6 space-y-3.5 text-start">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sky-300 text-[11px] font-bold">
+                <ThreeSquareMotif className="w-6 h-4" />
+                <span>{t.matchmaker.heroKicker}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-slate-300 font-medium">{todayFormatted}</span>
               </div>
             </div>
 
-            {/* Centered Crisp White Medallion Crest + Orbital Rings */}
-            <div className="lg:col-span-5 flex flex-col items-center justify-center space-y-4">
-              <OrbitalLogoMedallion />
-              <div className="w-full max-w-xs space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-bold text-slate-300 tabular-nums">
-                  <span>{isArHero ? 'دليل اليونان المباشر' : 'Live Greece Discovery'}</span>
-                  <span className="text-sky-300">100%</span>
+            <h1 className="font-editorial text-lg sm:text-2xl lg:text-[26px] font-bold tracking-tight text-white leading-snug text-balance">
+              {t.matchmaker.heroTitle}
+            </h1>
+
+            <p className="text-xs sm:text-[13px] text-slate-300 max-w-3xl leading-relaxed">
+              {t.matchmaker.heroSubtitle}
+            </p>
+
+            {/* Compact Hero Action Buttons */}
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={handleGpsNearbySearch}
+                disabled={isLoadingGpsNearby}
+                className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-[#061325] font-extrabold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+              >
+                {isLoadingGpsNearby ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Navigation className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {isLoadingGpsNearby
+                    ? isArHero
+                      ? 'جاري تحديد موقعك...'
+                      : 'Locating GPS...'
+                    : isArHero
+                    ? 'الأماكن القريبة الآن (GPS مجاني)'
+                    : 'Near Me Now (Free GPS)'}
+                </span>
+              </button>
+
+              {onOpenTranslator && (
+                <button
+                  type="button"
+                  onClick={onOpenTranslator}
+                  className="px-3.5 py-2 rounded-xl border border-sky-400/40 bg-white/5 hover:bg-white/10 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Languages className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                  <span>{t.nav.translator || 'Live Translator'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Compact Account Status Strip */}
+            <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+              {user && !user.isGuest ? (
+                user.isAdmin ? (
+                  <p className="text-[11px] sm:text-xs font-bold text-emerald-400">
+                    {t.matchmaker.adminUnlimitedNotice}
+                  </p>
+                ) : user.isPremium ? (
+                  <p className="text-[11px] sm:text-xs font-bold text-sky-300">
+                    {t.matchmaker.vipUnlimitedNotice}
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                    <span
+                      className={`text-[11px] sm:text-xs font-semibold ${
+                        user.emailVerified !== false &&
+                        user.approvalStatus !== 'rejected' &&
+                        trialsRemaining > 0
+                          ? 'text-sky-200'
+                          : 'text-amber-300'
+                      }`}
+                    >
+                      {user.emailVerified === false
+                        ? t.auth.verifyEmailTitle
+                        : user.approvalStatus === 'rejected'
+                        ? t.auth.rejectedTitle
+                        : trialsRemaining > 0
+                        ? `${t.monetization.freeSearchesLeftTemplate.replace('{count}', String(trialsRemaining))} · ${t.auth.pendingApprovalTitle}`
+                        : t.monetization.outOfSearchesTitle}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={user.emailVerified === false ? onOpenSignIn : onOpenPremium}
+                      className="px-3 py-1.5 bg-[#0D5EAF] hover:bg-[#1D74D2] text-white rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                    >
+                      {user.emailVerified === false
+                        ? t.auth.refreshStatusBtn
+                        : trialsRemaining > 0
+                        ? t.monetization.upgradeButton
+                        : t.auth.subscribeWhatsappBtn}
+                    </button>
+                  </div>
+                )
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                  <span className="text-[11px] sm:text-xs text-slate-300">
+                    {t.auth.signInPrompt}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenSignIn}
+                    className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-[#061325] rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    {t.auth.signInWithGoogle}
+                  </button>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                  <div className="h-full w-full rounded-full bg-gradient-to-r from-indigo-500 via-sky-400 to-cyan-300" />
-                </div>
-              </div>
+              )}
             </div>
           </div>
         </DarkNavyGeometricBackdrop>
       </section>
 
-      {/* Screenshot 2-Matched Crisp Feature Cards Grid with Colored Icon Tiles (All New Features Free) */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 print:hidden">
+      {/* Compact Organized Feature Cards Grid */}
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 print:hidden">
         {/* Card 1: GPS Near Me Now (Feature 1 — Free) */}
         <button
           type="button"
           onClick={handleGpsNearbySearch}
           disabled={isLoadingGpsNearby}
-          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#2E5AAC] dark:hover:border-sky-500 transition-colors space-y-3 cursor-pointer"
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-4 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#2E5AAC] dark:hover:border-sky-500 transition-colors space-y-2 cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-bold text-xs sm:text-sm text-[#082F5E] dark:text-white">
               {isArHero ? 'أماكن قريبة الآن (GPS)' : 'Near Me Now (GPS)'}
             </h2>
             <FeatureIconTile color="cobalt">
-              {isLoadingGpsNearby ? <Loader2 className="w-5 h-5 animate-spin" /> : <Navigation className="w-5 h-5" />}
+              {isLoadingGpsNearby ? <Loader2 className="w-4 h-4 animate-spin" /> : <Navigation className="w-4 h-4" />}
             </FeatureIconTile>
           </div>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             {isArHero
               ? 'تحديد موقعك الفوري عبر الـ GPS وعرض أقرب المطاعم والفنادق والمعالم بمسافة المشي أو السيارة — مجاناً.'
               : 'Use live device GPS to uncover the nearest open tavernas, hotels, and sights with exact distance — 100% free.'}
@@ -1843,17 +1825,17 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
         <button
           type="button"
           onClick={() => onOpenSavedVault?.()}
-          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#5B4B9E] dark:hover:border-indigo-400 transition-colors space-y-3 cursor-pointer"
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-4 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#5B4B9E] dark:hover:border-indigo-400 transition-colors space-y-2 cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-bold text-xs sm:text-sm text-[#082F5E] dark:text-white">
               {isArHero ? 'خزنة الرحلات أوفلاين' : 'Offline Trips Vault'}
             </h2>
             <FeatureIconTile color="indigo">
-              <WifiOff className="w-5 h-5" />
+              <WifiOff className="w-4 h-4" />
             </FeatureIconTile>
           </div>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             {isArHero
               ? 'حفظ ومراجعة عدة رحلات ومطاعم وجداول صحية على الهاتف لتصفحها في الجزر بدون إنترنت — مجاناً.'
               : 'Save multiple trip guides, restaurant lists, and health schedules on-device for zero-signal island days — free.'}
@@ -1864,17 +1846,17 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
         <button
           type="button"
           onClick={() => onOpenTransport?.()}
-          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#1D9BF0] dark:hover:border-sky-400 transition-colors space-y-3 cursor-pointer"
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-4 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#1D9BF0] dark:hover:border-sky-400 transition-colors space-y-2 cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-bold text-xs sm:text-sm text-[#082F5E] dark:text-white">
               {isArHero ? 'مساعد المواصلات والعبارات' : 'Ferries & Greece Transit'}
             </h2>
             <FeatureIconTile color="sky">
-              <Ship className="w-5 h-5" />
+              <Ship className="w-4 h-4" />
             </FeatureIconTile>
           </div>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             {isArHero
               ? 'دليل الموانئ (بيريوس/رافينا)، مواعيد المترو وحافلات المطار X95، العبارات والتكلفة التقريبية — مجاناً.'
               : 'Find Piraeus & Rafina ferries, Athens Metro/X95 airport buses, KTEL coaches, and Euro fares — free.'}
@@ -1885,17 +1867,17 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
         <button
           type="button"
           onClick={() => onOpenSosCard?.()}
-          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#E11D48] dark:hover:border-rose-400 transition-colors space-y-3 cursor-pointer"
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-4 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#E11D48] dark:hover:border-rose-400 transition-colors space-y-2 cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-bold text-xs sm:text-sm text-[#082F5E] dark:text-white">
               {isArHero ? 'بطاقة الطوارئ الطبية SOS' : 'Medical SOS Card (Greek)'}
             </h2>
             <FeatureIconTile color="rose">
-              <ShieldAlert className="w-5 h-5" />
+              <ShieldAlert className="w-4 h-4" />
             </FeatureIconTile>
           </div>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             {isArHero
               ? 'بطاقة طوارئ أوفلاين تعرض حالتك الصحية والحساسية باليونانية مع نطق صوتي وأرقام الإسعاف 112/166 — مجاناً.'
               : 'Offline card with allergies, blood type, Greek voice phrases for doctors/waiters & 112/166 dial — free.'}
@@ -1906,17 +1888,17 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
         <button
           type="button"
           onClick={() => onOpenWellness?.()}
-          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#059669] dark:hover:border-emerald-400 transition-colors space-y-3 cursor-pointer"
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-4 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#059669] dark:hover:border-emerald-400 transition-colors space-y-2 cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-bold text-xs sm:text-sm text-[#082F5E] dark:text-white">
               {isArHero ? 'خطة الصحة والوزن بالذكاء' : 'Health & Weight Trip Plan'}
             </h2>
             <FeatureIconTile color="emerald">
-              <HeartPulse className="w-5 h-5" />
+              <HeartPulse className="w-4 h-4" />
             </FeatureIconTile>
           </div>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             {isArHero
               ? 'توليد جدول رحلة ليوم أو أسبوع حسب حالتك الصحية وأهداف زيادة أو إنقاص الوزن مع أماكن الوجبات وملف PDF.'
               : 'Generate 1-day or 7-day nutrition schedules tailored to weight goals & conditions with dining spots & branded PDF.'}
@@ -1927,17 +1909,17 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
         <button
           type="button"
           onClick={() => onOpenTranslator?.()}
-          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-6 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#332E8F] dark:hover:border-indigo-400 transition-colors space-y-3 cursor-pointer"
+          className="text-start bg-white dark:bg-[#0B1D36] rounded-2xl p-4 border border-slate-200/80 dark:border-[#163256] shadow-xs hover:border-[#332E8F] dark:hover:border-indigo-400 transition-colors space-y-2 cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="font-bold text-base sm:text-lg text-[#082F5E] dark:text-white">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-bold text-xs sm:text-sm text-[#082F5E] dark:text-white">
               {isArHero ? 'المترجم الفوري والكاميرا' : 'Live Menu & Voice Translator'}
             </h2>
             <FeatureIconTile color="violet">
-              <Languages className="w-5 h-5" />
+              <Languages className="w-4 h-4" />
             </FeatureIconTile>
           </div>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             {isArHero
               ? 'ترجمة قوائم الطعام اليونانية واللوحات بالكاميرا، إضافة لترجمة صوتية ثنائية فورية خلال رحلتك.'
               : 'Translate Greek menus, street signs, and two-way spoken conversations live using camera & voice.'}
@@ -1946,7 +1928,7 @@ export const MatchmakerView: React.FC<MatchmakerViewProps> = ({
       </section>
 
       {/* Structured City + Preferred Food + Comprehensive Guide Search Console */}
-      <section className="bg-white dark:bg-[#0B1D36] rounded-2xl p-6 sm:p-8 border border-slate-200 dark:border-[#163256] space-y-6 print:hidden">
+      <section className="bg-white dark:bg-[#0B1D36] rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-[#163256] space-y-4 print:hidden">
         {errorMsg && (
           <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs sm:text-sm flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">

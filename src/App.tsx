@@ -19,10 +19,23 @@ import {
   isAdminEmail,
 } from './firebase';
 import {
+  apiFetch,
   fetchSessionState,
   signOutSession,
   warmUpBackendIfNative,
 } from './utils/sessionClient';
+import {
+  DailyNotificationPrefs,
+} from './types';
+import {
+  dispatchSystemNotification,
+  getActiveWebPushSubscription,
+  getLocalDateKey,
+  isTimeToFireDailyBriefing,
+  loadDailyNotificationPrefs,
+  saveDailyNotificationPrefs,
+  syncDailyScheduleToSystem,
+} from './utils/dailyNotifications';
 import { Navbar } from './components/Navbar';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { AccountStatusBanner } from './components/AccountStatusBanner';
@@ -45,7 +58,8 @@ import { FloatingWhatsAppButton } from './components/FloatingWhatsAppButton';
 import { HealthProfileModal } from './components/HealthProfileModal';
 import { TransportGuideView } from './components/TransportGuideView';
 import { SosMedicalCardModal } from './components/SosMedicalCardModal';
-import { isRtlLanguage, useUiTranslation } from './hooks/useTranslatedContent';
+import { AppSettingsModal, AppSettingsSection } from './components/AppSettingsModal';
+import { isRtlLanguage, getLanguageEnglishName, useUiTranslation } from './hooks/useTranslatedContent';
 import { useAdaptiveViewport } from './hooks/useAdaptiveViewport';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
@@ -135,6 +149,14 @@ export default function App() {
   const [isPremiumOpen, setIsPremiumOpen] = useState(false);
   const [isHealthOpen, setIsHealthOpen] = useState(false);
   const [isSosOpen, setIsSosOpen] = useState(false);
+  const [isAppSettingsOpen, setIsAppSettingsOpen] = useState(false);
+  const [appSettingsSection, setAppSettingsSection] = useState<AppSettingsSection>('account');
+
+  const [dailyPrefs, setDailyPrefs] = useState<DailyNotificationPrefs>(() =>
+    loadDailyNotificationPrefs()
+  );
+  const [isGeneratingBriefing, setIsGeneratingBriefing] = useState(false);
+  const briefingInFlightRef = useRef(false);
 
   const profileUnsubRef = useRef<(() => void) | null>(null);
 
@@ -171,6 +193,119 @@ export default function App() {
   useEffect(() => {
     void warmUpBackendIfNative();
   }, []);
+
+  const handleUpdateDailyPrefs = useCallback((next: DailyNotificationPrefs) => {
+    setDailyPrefs(next);
+    saveDailyNotificationPrefs(next);
+  }, []);
+
+  // Sync schedule to native Android AlarmManager and background Web Push whenever preferences or health profile change
+  useEffect(() => {
+    if (!authReady) return;
+    void syncDailyScheduleToSystem(
+      dailyPrefs,
+      healthProfile,
+      getLanguageEnglishName(currentLang)
+    );
+  }, [authReady, currentLang, dailyPrefs, healthProfile]);
+
+  const triggerSystemBriefing = useCallback(
+    async (isManualTest: boolean = false): Promise<boolean> => {
+      if (briefingInFlightRef.current) return false;
+      briefingInFlightRef.current = true;
+      setIsGeneratingBriefing(true);
+
+      try {
+        // Prefer real server Web Push packet on mobile browsers so notification wakes lock screen with sound
+        const sub = await getActiveWebPushSubscription();
+        if (sub) {
+          const pushRes = await apiFetch('/api/push/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              subscription: sub.toJSON(),
+              city: dailyPrefs.city || 'Athens',
+              language: getLanguageEnglishName(currentLang),
+              scheduledTime: dailyPrefs.scheduledTime || '08:00',
+              reminderType: dailyPrefs.reminderType || 'both',
+              customPlaceName: dailyPrefs.customPlaceName || '',
+              includeWeatherReport: dailyPrefs.includeWeatherReport !== false,
+              includeHealthFoodTip: dailyPrefs.includeHealthFoodTip !== false,
+              healthProfile,
+            }),
+          });
+          const pushData = await pushRes.json().catch(() => ({}));
+          if (pushRes.ok && pushData?.pushed) {
+            if (!isManualTest) {
+              const todayKey = getLocalDateKey();
+              const updatedPrefs = { ...dailyPrefs, lastFiredDateKey: todayKey };
+              setDailyPrefs(updatedPrefs);
+              saveDailyNotificationPrefs(updatedPrefs);
+            }
+            return true;
+          }
+          if (pushRes.ok && pushData?.title && pushData?.body) {
+            const shown = await dispatchSystemNotification(pushData.title, pushData.body);
+            return shown;
+          }
+        }
+
+        // Native APK or direct ServiceWorker / OS Notification fallback
+        const res = await apiFetch('/api/daily-briefing', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            city: dailyPrefs.city || 'Athens',
+            language: getLanguageEnglishName(currentLang),
+            scheduledTime: dailyPrefs.scheduledTime || '08:00',
+            reminderType: dailyPrefs.reminderType || 'both',
+            customPlaceName: dailyPrefs.customPlaceName || '',
+            includeWeatherReport: dailyPrefs.includeWeatherReport !== false,
+            includeHealthFoodTip: dailyPrefs.includeHealthFoodTip !== false,
+            healthProfile,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.report) {
+          const shown = await dispatchSystemNotification(
+            data.report.notificationTitle,
+            data.report.notificationBody
+          );
+
+          if (!isManualTest && shown) {
+            const todayKey = getLocalDateKey();
+            const updatedPrefs = { ...dailyPrefs, lastFiredDateKey: todayKey };
+            setDailyPrefs(updatedPrefs);
+            saveDailyNotificationPrefs(updatedPrefs);
+          }
+          return shown;
+        }
+        return false;
+      } catch {
+        return false;
+      } finally {
+        briefingInFlightRef.current = false;
+        setIsGeneratingBriefing(false);
+      }
+    },
+    [currentLang, dailyPrefs, healthProfile]
+  );
+
+  // Fallback foreground timer (complements native AlarmManager & server Web Push cron)
+  useEffect(() => {
+    if (!authReady || !dailyPrefs.enabled) return;
+
+    const checkSchedule = () => {
+      if (isTimeToFireDailyBriefing(dailyPrefs)) {
+        void triggerSystemBriefing(false);
+      }
+    };
+
+    const timer = window.setInterval(checkSchedule, 30000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [authReady, dailyPrefs, triggerSystemBriefing]);
 
   const refreshPendingSubscribersCount = useCallback(async () => {
     try {
@@ -490,7 +625,6 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F7FAFE] dark:bg-[#061325] text-[#082F5E] dark:text-slate-100 selection:bg-[#0D5EAF] selection:text-white transition-colors duration-200">
       <Navbar
         currentLang={currentLang}
-        onLanguageChange={setCurrentLang}
         user={user}
         authReady={authReady}
         onOpenSignIn={handleOpenAccountModal}
@@ -502,12 +636,15 @@ export default function App() {
         onTabChange={handleTabChange}
         canGoBack={canGoBack}
         onGoBack={handleGoBack}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
         favoritesCount={favorites.length}
         healthProfile={healthProfile}
         onOpenHealthSettings={() => setIsHealthOpen(true)}
         onOpenSosCard={() => setIsSosOpen(true)}
+        onOpenSettings={(sec = 'account') => {
+          setAppSettingsSection(sec);
+          setIsAppSettingsOpen(true);
+        }}
+        dailyNotificationsEnabled={dailyPrefs.enabled}
       />
 
       <AccountStatusBanner
@@ -695,6 +832,28 @@ export default function App() {
         currentLang={currentLang}
         healthProfile={healthProfile}
         onOpenHealthSettings={() => setIsHealthOpen(true)}
+      />
+
+      <AppSettingsModal
+        isOpen={isAppSettingsOpen}
+        onClose={() => setIsAppSettingsOpen(false)}
+        initialSection={appSettingsSection}
+        currentLang={currentLang}
+        onLanguageChange={setCurrentLang}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        user={user}
+        onOpenPremium={() => setIsPremiumOpen(true)}
+        onOpenSubscriberDashboard={() => setIsSubscriberDashboardOpen(true)}
+        pendingSubscribersCount={pendingSubscribersCount}
+        onOpenHealthSettings={() => setIsHealthOpen(true)}
+        healthProfile={healthProfile}
+        dailyPrefs={dailyPrefs}
+        onUpdateDailyPrefs={handleUpdateDailyPrefs}
+        favorites={favorites}
+        isGeneratingBriefing={isGeneratingBriefing}
+        onTriggerTestNotification={() => triggerSystemBriefing(true)}
+        onSignOut={handleSignOut}
       />
     </div>
   );

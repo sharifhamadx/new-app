@@ -80,6 +80,10 @@ if (fs.existsSync(manifestPath)) {
     '<uses-permission android:name="android.permission.CAMERA" />',
     '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
     '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+    '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+    '<uses-permission android:name="android.permission.VIBRATE" />',
+    '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+    '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
     '<uses-feature android:name="android.hardware.camera" android:required="false" />',
   ];
   const missingTags = requiredTags.filter((tag) => !manifest.includes(tag));

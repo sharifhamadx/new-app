@@ -101,7 +101,7 @@ export const AccountStatusBanner: React.FC<AccountStatusBannerProps> = ({
   );
 
   return (
-    <div className="aegea-adaptive-container pt-4 space-y-3 print:hidden">
+    <div className="aegea-adaptive-container pt-2.5 space-y-2 print:hidden">
       {/* Native APK Server URL Setup Card when missing */}
       {isNative && needsServerConfig && (
         <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 space-y-3">

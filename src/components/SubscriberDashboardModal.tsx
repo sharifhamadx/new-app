@@ -31,6 +31,9 @@ import {
   HeartPulse,
   MessageCircle,
   AlertTriangle,
+  Copy,
+  Check,
+  UserCheck,
 } from 'lucide-react';
 
 interface SubscriberControlCenterProps {
@@ -53,6 +56,7 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [planDrafts, setPlanDrafts] = useState<Record<string, SubscriptionPlan>>({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [copiedUid, setCopiedUid] = useState<string | null>(null);
 
   const isVerifiedAdmin = Boolean(
     currentUser &&
@@ -264,24 +268,44 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
     return isAr ? 'غير محدد' : 'Free';
   };
 
+  const formatDateTime = (iso?: string) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString(isAr ? 'ar-EG' : 'en-GB', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
+  const handleCopyUid = (uid: string) => {
+    navigator.clipboard?.writeText(uid).then(() => {
+      setCopiedUid(uid);
+      window.setTimeout(() => setCopiedUid((prev) => (prev === uid ? null : prev)), 1600);
+    }).catch(() => {});
+  };
+
   if (!isVerifiedAdmin) return null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Header & Refresh */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-xl bg-[#0D5EAF] text-white flex items-center justify-center shrink-0">
-            <Users className="w-5 h-5" />
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-lg bg-[#0D5EAF] text-white flex items-center justify-center shrink-0">
+            <Users className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="font-editorial text-lg sm:text-xl font-bold text-[#082F5E] dark:text-white">
+            <h3 className="text-sm sm:text-base font-bold text-[#082F5E] dark:text-white">
               {isAr ? 'لوحة تحكم المشتركين والموافقات' : 'Subscriber Approval Control Center'}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {isAr
-                ? 'كل مشترك جديد يسجل بالإيميل ينتظر موافقتك وتفعيلك بعد دفع الاشتراك'
-                : 'Every newly registered subscriber stays pending until you approve & activate after payment.'}
+                ? 'عرض كامل تفاصيل كل مشترك وإدارة التفعيل، التجديد، وخطة الصحة'
+                : 'Full subscriber details, subscription lifecycle, and wellness add-on control'}
             </p>
           </div>
         </div>
@@ -298,44 +322,44 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="p-3.5 rounded-xl bg-white dark:bg-[#0B1D36] border border-slate-200 dark:border-[#163256]">
-          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <div className="p-2.5 rounded-xl bg-white dark:bg-[#0B1D36] border border-slate-200 dark:border-[#163256]">
+          <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
             {isAr ? 'إجمالي المسجلين' : 'Total Accounts'}
           </p>
-          <p className="text-2xl font-extrabold text-[#082F5E] dark:text-white tabular-nums mt-0.5">
+          <p className="text-lg font-extrabold text-[#082F5E] dark:text-white tabular-nums mt-0.5">
             {counts.total}
           </p>
         </div>
-        <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
-          <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+        <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+          <p className="text-[10px] font-semibold text-amber-800 dark:text-amber-300">
             {isAr ? 'بانتظار الموافقة' : 'Pending Approval'}
           </p>
-          <p className="text-2xl font-extrabold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
+          <p className="text-lg font-extrabold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
             {counts.pending}
           </p>
         </div>
-        <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
-          <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+        <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
+          <p className="text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
             {isAr ? 'مشتركون مفعّلون' : 'Active Approved'}
           </p>
-          <p className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
+          <p className="text-lg font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
             {counts.approved}
           </p>
         </div>
-        <div className="p-3.5 rounded-xl bg-orange-50/80 dark:bg-orange-950/30 border border-orange-300 dark:border-orange-800">
-          <p className="text-[11px] font-semibold text-orange-800 dark:text-orange-300">
+        <div className="p-2.5 rounded-xl bg-orange-50/80 dark:bg-orange-950/30 border border-orange-300 dark:border-orange-800">
+          <p className="text-[10px] font-semibold text-orange-800 dark:text-orange-300">
             {isAr ? 'قريبة الانتهاء / منتهي' : 'Expiring / Expired'}
           </p>
-          <p className="text-2xl font-extrabold text-orange-700 dark:text-orange-400 tabular-nums mt-0.5">
+          <p className="text-lg font-extrabold text-orange-700 dark:text-orange-400 tabular-nums mt-0.5">
             {counts.expiring}
           </p>
         </div>
-        <div className="p-3.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
-          <p className="text-[11px] font-semibold text-rose-800 dark:text-rose-300">
+        <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
+          <p className="text-[10px] font-semibold text-rose-800 dark:text-rose-300">
             {isAr ? 'موقوف / مرفوض' : 'Suspended'}
           </p>
-          <p className="text-2xl font-extrabold text-rose-700 dark:text-rose-400 tabular-nums mt-0.5">
+          <p className="text-lg font-extrabold text-rose-700 dark:text-rose-400 tabular-nums mt-0.5">
             {counts.rejected}
           </p>
         </div>
@@ -468,76 +492,174 @@ export const SubscriberControlCenter: React.FC<SubscriberControlCenterProps> = (
                   </div>
                 </div>
 
-                {/* Metadata */}
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                  <span className="inline-flex items-center gap-1">
-                    <Calendar className="w-3 h-3" />
-                    {isAr ? 'تاريخ التسجيل:' : 'Registered:'} {formatDate(sub.createdAt)}
-                  </span>
-                  <span>
-                    {isAr ? 'الباقة المطلوبة:' : 'Requested:'}{' '}
-                    <strong className="text-[#082F5E] dark:text-slate-200">
+                {/* Complete Organized Subscriber Details Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 p-2.5 rounded-xl bg-[#F7FAFE] dark:bg-[#061325] border border-slate-200/80 dark:border-[#163256] text-[11px] tabular-nums">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'الباقة الحالية' : 'Current Plan'}
+                    </span>
+                    <strong className="text-[#082F5E] dark:text-slate-100">
+                      {formatPlanLabel(sub.subscriptionPlan)}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'الباقة المطلوبة' : 'Requested Plan'}
+                    </span>
+                    <strong className="text-[#082F5E] dark:text-slate-100">
                       {formatPlanLabel(sub.requestedPlan)}
                     </strong>
-                  </span>
-                  <span>
-                    {isAr ? 'التجارب المتبقية:' : 'Trials Left:'}{' '}
-                    <strong className="text-[#082F5E] dark:text-slate-200">
-                      {sub.approvalStatus === 'approved' ? '∞' : `${Math.max(0, Math.min(2, sub.searchesRemaining ?? 0))}/2`}
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'التجارب المتبقية' : 'Trials Left'}
+                    </span>
+                    <strong className="text-[#0D5EAF] dark:text-sky-300">
+                      {sub.approvalStatus === 'approved'
+                        ? isAr
+                          ? 'غير محدود (∞)'
+                          : 'Unlimited (∞)'
+                        : `${Math.max(0, Math.min(2, sub.searchesRemaining ?? 0))} / 2`}
                     </strong>
-                  </span>
-                  {sub.subscriptionExpiresAt && (() => {
-                    const days = getDaysRemaining(sub.subscriptionExpiresAt);
-                    const isSoonOrOver = days !== null && days <= 5;
-                    return (
-                      <span className="inline-flex items-center gap-1">
-                        {isSoonOrOver && <AlertTriangle className="w-3 h-3 text-orange-600" />}
-                        {isAr ? 'ينتهي في:' : 'Expires:'}{' '}
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'موافقة الشروط' : 'Terms Accepted'}
+                    </span>
+                    <strong className="text-[#082F5E] dark:text-slate-100">
+                      {sub.termsAccepted ? (isAr ? 'موافق ✓' : 'Yes ✓') : isAr ? 'لا' : 'No'}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'تاريخ التسجيل' : 'Registered At'}
+                    </span>
+                    <strong className="text-[#082F5E] dark:text-slate-100 inline-flex items-center gap-1">
+                      <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>{formatDateTime(sub.createdAt)}</span>
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'آخر تحديث' : 'Last Updated'}
+                    </span>
+                    <strong className="text-[#082F5E] dark:text-slate-100">
+                      {formatDateTime(sub.updatedAt)}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'انتهاء الاشتراك' : 'Main Expiry'}
+                    </span>
+                    {sub.subscriptionExpiresAt ? (() => {
+                      const days = getDaysRemaining(sub.subscriptionExpiresAt);
+                      const isSoonOrOver = days !== null && days <= 5;
+                      return (
                         <strong
-                          className={
+                          className={`inline-flex items-center gap-1 ${
                             days !== null && days <= 0
                               ? 'text-rose-600 dark:text-rose-400'
                               : isSoonOrOver
                               ? 'text-orange-600 dark:text-orange-400'
                               : 'text-emerald-700 dark:text-emerald-400'
-                          }
+                          }`}
                         >
-                          {formatDate(sub.subscriptionExpiresAt)}
-                          {days !== null
-                            ? days <= 0
-                              ? isAr
-                                ? ' (منتهي)'
-                                : ' (Expired)'
-                              : isAr
-                              ? ` (متبقي ${days} يوم)`
-                              : ` (${days}d left)`
-                            : ''}
+                          {isSoonOrOver && <AlertTriangle className="w-3 h-3 shrink-0" />}
+                          <span>
+                            {formatDate(sub.subscriptionExpiresAt)}
+                            {days !== null
+                              ? days <= 0
+                                ? isAr
+                                  ? ' (منتهي)'
+                                  : ' (Exp)'
+                                : isAr
+                                ? ` (${days} ي)`
+                                : ` (${days}d)`
+                              : ''}
+                          </span>
                         </strong>
-                      </span>
-                    );
-                  })()}
-                  {sub.wellnessAddonActive && sub.wellnessAddonExpiresAt && (() => {
-                    const wDays = getDaysRemaining(sub.wellnessAddonExpiresAt);
-                    return (
-                      <span>
-                        {isAr ? 'انتهاء الخطة الصحية:' : 'Wellness Exp:'}{' '}
+                      );
+                    })() : (
+                      <strong className="text-slate-400">—</strong>
+                    )}
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'خطة الصحة والوزن €3' : 'Wellness Add-On'}
+                    </span>
+                    {sub.wellnessAddonActive ? (() => {
+                      const wDays = getDaysRemaining(sub.wellnessAddonExpiresAt);
+                      return (
                         <strong
                           className={
                             wDays !== null && wDays <= 5
                               ? 'text-orange-600 dark:text-orange-400'
-                              : 'text-[#0D5EAF] dark:text-sky-300'
+                              : 'text-emerald-700 dark:text-emerald-400'
                           }
                         >
-                          {formatDate(sub.wellnessAddonExpiresAt)}
-                          {wDays !== null && wDays <= 5
-                            ? isAr
-                              ? ` (${wDays <= 0 ? 'منتهي' : `متبقي ${wDays} ي`})`
-                              : ` (${wDays <= 0 ? 'Expired' : `${wDays}d`})`
-                            : ''}
+                          {isAr ? 'مفعّلة' : 'Active'}
+                          {sub.wellnessAddonExpiresAt ? ` · ${formatDate(sub.wellnessAddonExpiresAt)}` : ''}
+                          {wDays !== null && wDays <= 5 ? ` (${wDays <= 0 ? (isAr ? 'منتهي' : 'Exp') : `${wDays}d`})` : ''}
                         </strong>
+                      );
+                    })() : (
+                      <strong className={sub.wellnessAddonRequested ? 'text-amber-700 dark:text-amber-400' : 'text-slate-400'}>
+                        {sub.wellnessAddonRequested ? (isAr ? 'مطلوبة' : 'Requested') : '—'}
+                      </strong>
+                    )}
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'تم التفعيل بواسطة' : 'Approved By'}
+                    </span>
+                    <strong className="text-[#082F5E] dark:text-slate-100 inline-flex items-center gap-1 truncate max-w-full">
+                      <UserCheck className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span className="truncate">{sub.approvedBy || '—'}</span>
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'تاريخ التفعيل' : 'Approved At'}
+                    </span>
+                    <strong className="text-[#082F5E] dark:text-slate-100">
+                      {formatDateTime(sub.approvedAt)}
+                    </strong>
+                  </div>
+
+                  <div className="col-span-2 sm:col-span-1 lg:col-span-2">
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'معرّف الحساب (UID)' : 'Subscriber UID'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[10px] text-slate-600 dark:text-slate-300 truncate max-w-[160px]">
+                        {sub.uid}
                       </span>
-                    );
-                  })()}
+                      <button
+                        type="button"
+                        onClick={() => handleCopyUid(sub.uid)}
+                        className="p-0.5 rounded text-slate-400 hover:text-[#0D5EAF] cursor-pointer shrink-0"
+                        title={isAr ? 'نسخ UID' : 'Copy UID'}
+                      >
+                        {copiedUid === sub.uid ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {sub.paymentNote && (
+                    <div className="col-span-2 sm:col-span-3 lg:col-span-4 pt-1 border-t border-slate-200/70 dark:border-[#163256]">
+                      <span className="text-[10px] text-slate-400">{isAr ? 'ملاحظة الدفع / الإيصال: ' : 'Payment Note: '}</span>
+                      <strong className="text-[#082F5E] dark:text-sky-200">{sub.paymentNote}</strong>
+                    </div>
+                  )}
                 </div>
 
                 {/* Admin Action Row */}

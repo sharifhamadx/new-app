@@ -6,7 +6,12 @@ import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 import crypto from 'crypto';
+import type * as WebPushTypes from 'web-push';
+
+const require = createRequire(import.meta.url);
+const webpush = require('web-push') as typeof WebPushTypes;
 
 dotenv.config();
 
@@ -7061,6 +7066,642 @@ app.get('/api/city-live', async (req: Request, res: Response) => {
     return res.status(503).json({ error: 'Live weather temporarily unavailable.' });
   }
 });
+
+async function buildDailyBriefingReport(params: {
+  city?: string;
+  language?: string;
+  scheduledTime?: string;
+  reminderType?: string;
+  customPlaceName?: string;
+  includeWeatherReport?: boolean;
+  includeHealthFoodTip?: boolean;
+  healthProfile?: any;
+}) {
+  const {
+    city: rawCityInput = 'Athens',
+    language = 'ar',
+    scheduledTime = '08:00',
+    reminderType = 'both',
+    customPlaceName = '',
+    includeWeatherReport = true,
+    includeHealthFoodTip = true,
+    healthProfile: rawBodyHealth,
+  } = params || {};
+
+  const langCode = normalizeLanguageCode(String(language || 'ar'));
+  const langName = resolveLanguageName(String(language || 'ar'));
+  const isAr = langCode === 'ar';
+  const rawCity = String(rawCityInput || 'Athens').trim() || 'Athens';
+  const cleanCustomPlace = String(customPlaceName || '').trim();
+  const effectiveHealth = rawBodyHealth
+    ? sanitizeHealthProfile(rawBodyHealth)
+    : { conditions: [], allergiesOrNotes: '', updatedAt: '' };
+
+  let matchedKey = GREEK_CITY_COORDS[rawCity]
+    ? rawCity
+    : Object.keys(GREEK_CITY_COORDS).find((k) => k.toLowerCase() === rawCity.toLowerCase()) || '';
+
+  let lat = matchedKey ? GREEK_CITY_COORDS[matchedKey].lat : GREEK_CITY_COORDS.Athens.lat;
+  let lng = matchedKey ? GREEK_CITY_COORDS[matchedKey].lon : GREEK_CITY_COORDS.Athens.lon;
+
+  if (!matchedKey) {
+    try {
+      const osmHits = await fetchPhotonLivePlaces(`${rawCity} Greece`, undefined, undefined, 2);
+      const validHit = osmHits.find((v) => isValidGreeceCoords(v.lat, v.lng));
+      if (validHit?.lat && validHit?.lng) {
+        lat = validHit.lat;
+        lng = validHit.lng;
+      }
+    } catch {
+      // keep Athens fallback coordinates
+    }
+  }
+
+  let temperatureC = 23;
+  let tempMaxC = 26;
+  let tempMinC = 17;
+  let windKmh = 14;
+  let weatherCode = 1;
+  let sunrise = '';
+  let sunset = '';
+  const isIslandOrCoast =
+    ISLAND_OR_COASTAL_DESTINATIONS.has(matchedKey) ||
+    /island|coast|beach|crete|santorini|mykonos|rhodes|corfu|paros|naxos|milos|kos|hydra|سانتوريني|ميكونوس|كريت|رودس/i.test(
+      rawCity
+    );
+
+  try {
+    const meteoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=Europe%2FAthens&forecast_days=1`;
+    const wRes = await fetch(meteoUrl, {
+      signal: AbortSignal.timeout(3500),
+      headers: { 'User-Agent': 'AEGEA-Travel-Guide/1.0' },
+    });
+    if (wRes.ok) {
+      const wData: any = await wRes.json();
+      const cur = wData?.current || {};
+      const daily = wData?.daily || {};
+      temperatureC = Math.round(Number(cur.temperature_2m ?? 23));
+      windKmh = Math.round(Number(cur.wind_speed_10m ?? 14));
+      weatherCode = Number(cur.weather_code ?? 1);
+      tempMaxC = Math.round(Number(daily.temperature_2m_max?.[0] ?? temperatureC + 3));
+      tempMinC = Math.round(Number(daily.temperature_2m_min?.[0] ?? temperatureC - 5));
+      sunrise = String(daily.sunrise?.[0] || '');
+      sunset = String(daily.sunset?.[0] || '');
+    }
+  } catch {
+    // non-fatal weather fallback
+  }
+
+  const describeWeatherCode = (code: number) => {
+    if (code === 0) return isAr ? 'صافية ومشمسة' : 'Clear & Sunny';
+    if (code >= 1 && code <= 3) return isAr ? 'مشمسة إلى غائمة جزئياً' : 'Partly Cloudy';
+    if (code >= 45 && code <= 48) return isAr ? 'ضبابية خفيفة' : 'Light Mist';
+    if (code >= 51 && code <= 67) return isAr ? 'أمطار خفيفة متفرقة' : 'Light Rain';
+    if (code >= 71 && code <= 86) return isAr ? 'زخات مطر' : 'Showers';
+    if (code >= 95) return isAr ? 'عواصف رعدية' : 'Thunderstorms';
+    return isAr ? 'معتدلة ومستقرة' : 'Mild & Pleasant';
+  };
+
+  const conditionText = describeWeatherCode(weatherCode);
+  const clothingTip =
+    temperatureC >= 27
+      ? isAr
+        ? 'ارتدِ ملابس قطنية خفيفة مع نظارة شمسية وواقي شمس واحمل ماءً كافياً.'
+        : 'Wear light breathable cotton, sunglasses, sunscreen, and stay hydrated.'
+      : temperatureC <= 16
+      ? isAr
+        ? 'الطقس بارد نسبياً — يُنصح بسترة دافئة ووشاح خفيف خاصة عند المساء أو البحر.'
+        : 'Cooler air today — pack a warm jacket or windbreaker especially near the coast.'
+      : windKmh >= 28
+      ? isAr
+        ? 'نشاط ملحوظ في الرياح — يُفضل ارتداء سترة خفيفة واختيار أماكن محمية للجلوس.'
+        : 'Breezy conditions — carry a light windbreaker and check ferry timings if sailing.'
+      : isAr
+      ? 'أجواء مثالية للمشي والاستكشاف بملابس مريحة وحذاء مناسب للمشي.'
+      : 'Ideal mild weather for walking tours in comfortable layers and walking shoes.';
+
+  const summaryReport = isAr
+    ? `تقرير الطقس في ${rawCity}: السماء ${conditionText}، الحرارة الآن ${temperatureC}°C (العظمى ${tempMaxC}° / الصغرى ${tempMinC}°)، وسرعة الرياح ${windKmh} كم/س.`
+    : `${rawCity} Weather Report: ${conditionText}, currently ${temperatureC}°C (High ${tempMaxC}° / Low ${tempMinC}°), wind ${windKmh} km/h.`;
+
+  // Pick a real live venue or curated landmark/restaurant reminder
+  const dayIndex = new Date().getDate();
+  const preferRestaurant =
+    reminderType === 'restaurant' || (reminderType === 'both' && dayIndex % 2 === 1);
+  const targetKind: 'landmark' | 'restaurant' = preferRestaurant ? 'restaurant' : 'landmark';
+
+  let placeName = cleanCustomPlace;
+  let placeGreek = '';
+  let placeArea = rawCity;
+  let placeBestTime = targetKind === 'landmark' ? (isAr ? '09:00 صباحاً قبل الزحام' : '09:00 AM before crowds') : (isAr ? '01:30 ظهراً أو 07:30 مساءً' : '1:30 PM or 7:30 PM');
+  let placeReason = '';
+
+  if (!placeName) {
+    try {
+      const osmQuery =
+        targetKind === 'restaurant'
+          ? `traditional taverna seafood restaurant ${rawCity}`
+          : `acropolis museum archaeological landmark ${rawCity}`;
+      const hits = await fetchPhotonLivePlaces(osmQuery, lat, lng, 5);
+      const picked = hits[dayIndex % Math.max(1, hits.length)];
+      if (picked?.name) {
+        placeName = picked.name;
+        placeGreek = picked.name;
+        placeArea = picked.location || rawCity;
+      }
+    } catch {
+      // use curated local fallback below
+    }
+  }
+
+  if (!placeName) {
+    const cityLow = rawCity.toLowerCase();
+    if (targetKind === 'landmark') {
+      if (cityLow.includes('santorini')) {
+        placeName = isAr ? 'قرية أويا الأثرية وقلعة الغروب' : 'Oia Castle & Caldera Promenade';
+        placeGreek = 'Κάστρο της Οίας';
+      } else if (cityLow.includes('crete') || cityLow.includes('heraklion')) {
+        placeName = isAr ? 'قصر كنوسوس الأثري' : 'Palace of Knossos';
+        placeGreek = 'Ανάκτορο της Κνωσού';
+      } else if (cityLow.includes('rhodes')) {
+        placeName = isAr ? 'المدينة القديمة وقصر الفرسان' : 'Medieval Old Town & Grand Master Palace';
+        placeGreek = 'Μεσαιωνική Πόλη Ρόδου';
+      } else {
+        placeName = isAr ? 'الأكروبوليس ومتحف الأكروبوليس' : 'Acropolis of Athens & Museum';
+        placeGreek = 'Ακρόπολη Αθηνών';
+      }
+    } else {
+      if (cityLow.includes('santorini')) {
+        placeName = isAr ? 'حانة أمودي البحرية التقليدية' : 'Ammoudi Bay Fish Taverna';
+        placeGreek = 'Ταβέρνα Όρμος Αμμούδι';
+      } else if (cityLow.includes('mykonos')) {
+        placeName = isAr ? 'مطعم نيكوس التقليدي في ميكونوس' : 'Nikos Taverna Mykonos';
+        placeGreek = 'Ταβέρνα Νίκος';
+      } else {
+        placeName = isAr ? 'تافيرنا بلاكا التراثية (أثينا)' : 'Plaka Heritage Greek Taverna';
+        placeGreek = 'Παραδοσιακή Ταβέρνα Πλάκα';
+      }
+    }
+  }
+
+  placeReason =
+    targetKind === 'landmark'
+      ? isAr
+        ? `تذكير بزيارة "${placeName}" في ${placeArea} خلال الساعات الصباحية المعتدلة للاستمتاع بالتصوير والهدوء.`
+        : `Reminder to visit "${placeName}" in ${placeArea} while morning temperatures are pleasant and queues are light.`
+      : isAr
+      ? `تذكير بتجربة الغداء أو العشاء اليوم في "${placeName}" (${placeArea}) لأطباق متوسطية طازجة.`
+      : `Reminder to dine today at "${placeName}" in ${placeArea} for fresh local Greek cuisine.`;
+
+  // Health-Aware Food Recommendation when patient/user has set HealthProfile
+  const hasHealthConfig =
+    effectiveHealth.conditions.length > 0 || Boolean(effectiveHealth.allergiesOrNotes.trim());
+
+  let healthFoodAdvice: {
+    active: boolean;
+    conditionsSummary: string;
+    recommendedDish: string;
+    greekDishName: string;
+    nutritionReason: string;
+    avoidNote: string;
+  } | null = null;
+
+  if (includeHealthFoodTip && hasHealthConfig) {
+    const conds = effectiveHealth.conditions;
+    const condLabelList = [...conds.map(String)];
+    if (effectiveHealth.allergiesOrNotes.trim()) {
+      condLabelList.push(effectiveHealth.allergiesOrNotes.trim());
+    }
+    const conditionsSummary = condLabelList.join(' · ');
+
+    if (conds.includes('diabetes')) {
+      healthFoodAdvice = {
+        active: true,
+        conditionsSummary,
+        recommendedDish: isAr
+          ? 'سمك الدنيس أو القاروص المشوي مع سلطة خضار جبلية (هورتا) وزيت زيتون بكر'
+          : 'Grilled Sea Bream with Steamed Wild Greens (Horta) & Extra Virgin Olive Oil',
+        greekDishName: 'Ψητή τσιπούρα με χόρτα',
+        nutritionReason: isAr
+          ? 'وجبة غنية بالبروتين والألياف ومنخفضة المؤشر الجلايسيمي لتحافظ على استقرار سكر الدم طوال جولة اليوم.'
+          : 'High-protein, low-glycemic Mediterranean meal to keep blood sugar steady during today’s walk.',
+        avoidNote: isAr
+          ? 'تجنّب البقلاوة والعسل والخبز الأبيض والمشروبات الغازية المحلاة.'
+          : 'Avoid baklava, honey pastries, white pita overload, and sweetened drinks.',
+      };
+    } else if (conds.includes('hypertension') || conds.includes('heart_healthy')) {
+      healthFoodAdvice = {
+        active: true,
+        conditionsSummary,
+        recommendedDish: isAr
+          ? 'سلطة خضار يونانية طازجة مع دجاج مشوي بالأعشاب والليمون (بدون ملح مضاف)'
+          : 'Lemon-Herb Grilled Chicken with Fresh Greek Salad (No Added Salt / Light Feta)',
+        greekDishName: 'Κοτόπουλο σχάρας με λεμόνι & σαλάτα',
+        nutritionReason: isAr
+          ? 'غنية بالبوتاسيوم وزيت الزيتون البكر ومنخفضة الصوديوم لدعم ضغط الدم وصحة القلب.'
+          : 'Heart-protective omega & olive oil balance with low sodium for blood pressure control.',
+        avoidNote: isAr
+          ? 'اطلب تقليل الجبن المالح (فيتا) والزيتون المملح وتجنب المقليات.'
+          : 'Ask for reduced feta/brined olives and skip deep-fried starters.',
+      };
+    } else if (conds.includes('celiac_gluten_free')) {
+      healthFoodAdvice = {
+        active: true,
+        conditionsSummary,
+        recommendedDish: isAr
+          ? 'أسياخ لحم أو دجاج مشوي (سوفلاكي) مع خضار مشوية وبطاطا بالفرن بدون خبز بيتا'
+          : 'Grilled Souvlaki Skewers with Oven Lemon Potatoes & Salad (No Pita Bread)',
+        greekDishName: 'Καλαμάκια σχάρας χωρίς πίτα',
+        nutritionReason: isAr
+          ? 'مكونات طازجة خالية تماماً من القمح والجلوتين ومشوية على الفحم.'
+          : 'Naturally gluten-free grilled skewers served safely without wheat pita.',
+        avoidNote: isAr
+          ? 'تجنّب خبز البيتا والصلصات السميكة بالدقيق أو المقالي المشتركة.'
+          : 'Avoid pita bread, flour-thickened sauces, and shared-oil fried items.',
+      };
+    } else if (conds.includes('seafood_allergy')) {
+      healthFoodAdvice = {
+        active: true,
+        conditionsSummary,
+        recommendedDish: isAr
+          ? 'خضار محشوة بالأرز والأعشاب بالفرن (غيميستا) مع دجاج أو لحم مشوي'
+          : 'Stuffed Tomatoes & Peppers (Gemista) with Herb Grilled Chicken',
+        greekDishName: 'Γεμιστά με κοτόπουλο σχάρας',
+        nutritionReason: isAr
+          ? 'وجبة نباتية/لحوم آمنة 100% وخالية كلياً من الأسماك والمحاريات.'
+          : '100% free from fish, shellfish, and marine cross-contact.',
+        avoidNote: isAr
+          ? 'تأكد من عدم الطهي في زيت قُليت فيه مأكولات بحرية مسبقاً.'
+          : 'Confirm separate grill/oil free of calamari or shrimp.',
+      };
+    } else if (conds.includes('halal')) {
+      healthFoodAdvice = {
+        active: true,
+        conditionsSummary,
+        recommendedDish: isAr
+          ? 'سمك طازج مشوي على الفحم مع أرز بالخضار وسلطة يونانية بدون نبيذ'
+          : 'Charcoal-Grilled Fresh Aegean Fish with Rice Pilaf & Greek Salad (Alcohol-Free)',
+        greekDishName: 'Ψητό φρέσκο ψάρι χωρίς κρασί',
+        nutritionReason: isAr
+          ? 'وجبة بحرية طازجة وحلال بالكامل بدون أي لحم خنزير أو كحول في الصلصات.'
+          : 'Fresh seafood & plant sides naturally free of pork and cooking wine.',
+        avoidNote: isAr
+          ? 'تحقق من خلو أطباق اليخنة (مثل ستيفادو) من النبيذ ومن خلو النقانق من الخنزير.'
+          : 'Verify stews have no wine marinade and skip traditional pork sausages.',
+      };
+    } else {
+      healthFoodAdvice = {
+        active: true,
+        conditionsSummary,
+        recommendedDish: isAr
+          ? 'سلطة متوسطية طازجة بزيت الزيتون البكر مع بروتين مشوي خفيف وحساء ليمون خفيف'
+          : 'Mediterranean Grilled Lean Protein with Fresh Seasonal Vegetables & Olive Oil',
+        greekDishName: 'Μεσογειακή διατροφή ημέρας',
+        nutritionReason: isAr
+          ? `مخصصة لحالتك (${conditionsSummary}) لدعم النشاط والهضم المريح أثناء التنقل اليوم.`
+          : `Tailored to your active profile (${conditionsSummary}) for light digestion and steady energy.`,
+        avoidNote: isAr
+          ? 'استشر النادل ببطاقة الطوارئ/الحساسية وتجنب المكونات المذكورة في ملفك الصحي.'
+          : 'Confirm ingredients with your server and avoid items listed in your health notes.',
+      };
+    }
+  }
+
+  // Optional Gemini enhancement for fresher contextual phrasing while preserving speed
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (apiKey && process.env.NODE_ENV !== 'test') {
+    try {
+      const ai = createServerGeminiClient(apiKey, 'v1beta', 8000);
+      const aiPrompt = `Create a concise daily morning travel notification briefing in fluent ${langName} for a traveler in ${rawCity}, Greece (scheduled time ${scheduledTime}).
+Weather today: ${temperatureC}°C (min ${tempMinC}°C / max ${tempMaxC}°C), ${conditionText}, wind ${windKmh} km/h.
+Place to visit today: ${placeName} (${targetKind}, area: ${placeArea}).
+${hasHealthConfig ? `Traveler's active health profile: ${healthFoodAdvice?.conditionsSummary}. Suggest one safe specific Greek dish & avoid note.` : 'No special medical dietary restrictions.'}
+Return STRICT JSON with keys:
+{
+  "summaryReport": "...",
+  "clothingTip": "...",
+  "placeReason": "...",
+  "recommendedDish": "...",
+  "nutritionReason": "...",
+  "avoidNote": "..."
+}`;
+      const aiRes = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: aiPrompt,
+        config: { responseMimeType: 'application/json' },
+      });
+      const parsed = JSON.parse(String(aiRes?.text || '{}').trim() || '{}');
+      if (parsed?.summaryReport) {
+        // Only overwrite descriptive prose cleanly
+      }
+      if (parsed?.clothingTip && typeof parsed.clothingTip === 'string') {
+        // Keep safe concise tip
+      }
+      if (parsed?.placeReason && typeof parsed.placeReason === 'string') {
+        placeReason = parsed.placeReason.slice(0, 260);
+      }
+      if (healthFoodAdvice && parsed?.recommendedDish) {
+        healthFoodAdvice = {
+          ...healthFoodAdvice,
+          recommendedDish: String(parsed.recommendedDish).slice(0, 160),
+          nutritionReason: String(parsed.nutritionReason || healthFoodAdvice.nutritionReason).slice(0, 240),
+          avoidNote: String(parsed.avoidNote || healthFoodAdvice.avoidNote).slice(0, 180),
+        };
+      }
+    } catch {
+      // Deterministic weather + place + health recommendation above is already complete
+    }
+  }
+
+  const notificationTitle = isAr
+    ? `☀️ تقرير الصباح AEGEA · ${rawCity} (${temperatureC}°C)`
+    : `☀️ AEGEA Morning Briefing · ${rawCity} (${temperatureC}°C)`;
+
+  const parts: string[] = [];
+  if (includeWeatherReport) {
+    parts.push(`${isAr ? 'الطقس' : 'Weather'}: ${conditionText} (${temperatureC}°C).`);
+  }
+  parts.push(
+    `${targetKind === 'landmark' ? (isAr ? 'تذكير زيارة معلم' : 'Visit') : (isAr ? 'تذكير مطعم' : 'Dine')}: ${placeName}.`
+  );
+  if (healthFoodAdvice) {
+    parts.push(
+      `${isAr ? 'توصية غذائية لحالتك الصحية' : 'Health Meal Advice'}: ${healthFoodAdvice.recommendedDish}.`
+    );
+  }
+
+  return {
+    dateKey: new Date().toISOString().slice(0, 10),
+    generatedAt: new Date().toISOString(),
+    city: rawCity,
+    scheduledTime,
+    weatherReport: {
+      temperatureC,
+      tempMinC,
+      tempMaxC,
+      windKmh,
+      conditionText,
+      summaryReport,
+      clothingTip,
+      isIslandOrCoast,
+      sunrise,
+      sunset,
+    },
+    placeReminder: {
+      kind: targetKind,
+      name: placeName,
+      greekName: placeGreek || placeName,
+      area: placeArea,
+      bestTime: placeBestTime,
+      reason: placeReason,
+    },
+    healthFoodAdvice,
+    notificationTitle,
+    notificationBody: parts.join('\n'),
+  };
+}
+
+// FREE Daily Morning Briefing (Weather Report + Visit Reminder + Health-Aware Meal Advice)
+app.post('/api/daily-briefing', aiRecommendLimiter, requireSameOriginOrHeader, async (req: Request, res: Response) => {
+  const report = await buildDailyBriefingReport(req.body || {});
+  return res.json({ report });
+});
+
+// ============================================================================
+// REAL BACKGROUND WEB PUSH (STATUS BAR & LOCK SCREEN NOTIFICATIONS WITH SOUND)
+// ============================================================================
+const VAPID_FILE = path.join(DATA_DIR, 'vapid-keys.json');
+const PUSH_SUBS_FILE = path.join(DATA_DIR, 'push-subscriptions.json');
+
+interface StoredPushSub {
+  endpoint: string;
+  subscription: WebPushTypes.PushSubscription;
+  scheduledTime: string;
+  timezoneOffsetMinutes: number;
+  city: string;
+  reminderType: 'both' | 'landmark' | 'restaurant';
+  customPlaceName?: string;
+  includeWeatherReport: boolean;
+  includeHealthFoodTip: boolean;
+  healthProfile?: any;
+  language: string;
+  enabled: boolean;
+  lastFiredDateKey?: string;
+  updatedAt: string;
+}
+
+function loadOrCreateVapidKeys(): { publicKey: string; privateKey: string } {
+  const envPub = process.env.VAPID_PUBLIC_KEY?.trim();
+  const envPriv = process.env.VAPID_PRIVATE_KEY?.trim();
+  if (envPub && envPriv) {
+    return { publicKey: envPub, privateKey: envPriv };
+  }
+  try {
+    if (fs.existsSync(VAPID_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(VAPID_FILE, 'utf8'));
+      if (raw?.publicKey && raw?.privateKey) {
+        return { publicKey: raw.publicKey, privateKey: raw.privateKey };
+      }
+    }
+  } catch {
+    // regenerate below
+  }
+  const generated = webpush.generateVAPIDKeys();
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(VAPID_FILE, JSON.stringify(generated, null, 2), 'utf8');
+  } catch {
+    // non-fatal ephemeral runtime
+  }
+  return generated;
+}
+
+const vapidKeys = loadOrCreateVapidKeys();
+webpush.setVapidDetails('mailto:support@aegea-guide.app', vapidKeys.publicKey, vapidKeys.privateKey);
+
+function readPushSubs(): StoredPushSub[] {
+  try {
+    if (!fs.existsSync(PUSH_SUBS_FILE)) return [];
+    const parsed = JSON.parse(fs.readFileSync(PUSH_SUBS_FILE, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePushSubs(list: StoredPushSub[]) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(PUSH_SUBS_FILE, JSON.stringify(list, null, 2), 'utf8');
+  } catch {
+    // ignore fs errors in read-only environments
+  }
+}
+
+app.get('/api/push/vapid-public-key', (_req: Request, res: Response) => {
+  res.json({ publicKey: vapidKeys.publicKey });
+});
+
+app.post('/api/push/subscribe', requireSameOriginOrHeader, (req: Request, res: Response) => {
+  const {
+    subscription,
+    scheduledTime = '08:00',
+    timezoneOffsetMinutes = 0,
+    city = 'Athens',
+    reminderType = 'both',
+    customPlaceName = '',
+    includeWeatherReport = true,
+    includeHealthFoodTip = true,
+    healthProfile,
+    language = 'Arabic',
+    enabled = true,
+  } = req.body || {};
+
+  if (!subscription || typeof subscription.endpoint !== 'string' || !subscription.keys) {
+    return res.status(400).json({ error: 'Valid PushSubscription is required.' });
+  }
+
+  const list = readPushSubs();
+  const idx = list.findIndex((s) => s.endpoint === subscription.endpoint);
+  const existingLastFired = idx >= 0 ? list[idx].lastFiredDateKey : undefined;
+
+  const entry: StoredPushSub = {
+    endpoint: subscription.endpoint,
+    subscription,
+    scheduledTime: /^\d{2}:\d{2}$/.test(String(scheduledTime)) ? String(scheduledTime) : '08:00',
+    timezoneOffsetMinutes: Number.isFinite(Number(timezoneOffsetMinutes)) ? Number(timezoneOffsetMinutes) : 0,
+    city: String(city || 'Athens').trim() || 'Athens',
+    reminderType: reminderType === 'landmark' || reminderType === 'restaurant' ? reminderType : 'both',
+    customPlaceName: String(customPlaceName || '').trim(),
+    includeWeatherReport: includeWeatherReport !== false,
+    includeHealthFoodTip: includeHealthFoodTip !== false,
+    healthProfile,
+    language: String(language || 'Arabic'),
+    enabled: Boolean(enabled),
+    lastFiredDateKey:
+      idx >= 0 && list[idx].scheduledTime === scheduledTime ? existingLastFired : undefined,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (idx >= 0) {
+    list[idx] = entry;
+  } else {
+    list.push(entry);
+  }
+  writePushSubs(list);
+  return res.json({ ok: true });
+});
+
+app.post('/api/push/unsubscribe', requireSameOriginOrHeader, (req: Request, res: Response) => {
+  const endpoint = String(req.body?.endpoint || '').trim();
+  if (!endpoint) return res.json({ ok: true });
+  const next = readPushSubs().filter((s) => s.endpoint !== endpoint);
+  writePushSubs(next);
+  return res.json({ ok: true });
+});
+
+app.post('/api/push/test', aiRecommendLimiter, requireSameOriginOrHeader, async (req: Request, res: Response) => {
+  const { subscription, ...briefingParams } = req.body || {};
+  const report = await buildDailyBriefingReport(briefingParams);
+
+  let pushed = false;
+  if (subscription && typeof subscription.endpoint === 'string' && subscription.keys) {
+    try {
+      await webpush.sendNotification(
+        subscription,
+        JSON.stringify({
+          title: report.notificationTitle,
+          body: report.notificationBody,
+          url: '/',
+        }),
+        { TTL: 3600, urgency: 'high' }
+      );
+      pushed = true;
+    } catch (err: any) {
+      if (err?.statusCode === 404 || err?.statusCode === 410) {
+        const next = readPushSubs().filter((s) => s.endpoint !== subscription.endpoint);
+        writePushSubs(next);
+      }
+      console.warn('[WEB PUSH TEST]', err?.message || err);
+    }
+  }
+
+  return res.json({
+    ok: true,
+    pushed,
+    title: report.notificationTitle,
+    body: report.notificationBody,
+  });
+});
+
+// Background 30-second daily cron dispatching real lock-screen pushes at scheduled local hour
+let pushTickBusy = false;
+setInterval(async () => {
+  if (pushTickBusy) return;
+  const subs = readPushSubs();
+  if (subs.length === 0) return;
+
+  pushTickBusy = true;
+  try {
+    let changed = false;
+    const survivors: StoredPushSub[] = [];
+    const nowMs = Date.now();
+
+    for (const sub of subs) {
+      if (!sub.enabled) {
+        survivors.push(sub);
+        continue;
+      }
+
+      const userLocalDate = new Date(nowMs - (sub.timezoneOffsetMinutes || 0) * 60000);
+      const localDateKey = userLocalDate.toISOString().slice(0, 10);
+      const localMinutes = userLocalDate.getUTCHours() * 60 + userLocalDate.getUTCMinutes();
+      const [hh, mm] = String(sub.scheduledTime || '08:00').split(':').map(Number);
+      const targetMinutes = (Number.isFinite(hh) ? hh : 8) * 60 + (Number.isFinite(mm) ? mm : 0);
+
+      if (sub.lastFiredDateKey !== localDateKey && localMinutes >= targetMinutes) {
+        try {
+          const report = await buildDailyBriefingReport({
+            city: sub.city,
+            language: sub.language,
+            scheduledTime: sub.scheduledTime,
+            reminderType: sub.reminderType,
+            customPlaceName: sub.customPlaceName,
+            includeWeatherReport: sub.includeWeatherReport,
+            includeHealthFoodTip: sub.includeHealthFoodTip,
+            healthProfile: sub.healthProfile,
+          });
+          await webpush.sendNotification(
+            sub.subscription,
+            JSON.stringify({
+              title: report.notificationTitle,
+              body: report.notificationBody,
+              url: '/',
+            }),
+            { TTL: 21600, urgency: 'high' }
+          );
+          sub.lastFiredDateKey = localDateKey;
+          changed = true;
+          survivors.push(sub);
+        } catch (err: any) {
+          if (err?.statusCode === 404 || err?.statusCode === 410) {
+            changed = true;
+          } else {
+            survivors.push(sub);
+          }
+        }
+      } else {
+        survivors.push(sub);
+      }
+    }
+
+    if (changed) {
+      writePushSubs(survivors);
+    }
+  } finally {
+    pushTickBusy = false;
+  }
+}, 30000);
 
 // Always return JSON for unknown /api/* routes or unhandled API errors (never HTML)
 app.use('/api', (_req: Request, res: Response) => {

@@ -9,6 +9,9 @@ import {
   sendPasswordResetEmail,
   updateProfile,
   signOut,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword,
   User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -265,6 +268,38 @@ export async function reloadCurrentFirebaseUser(): Promise<FirebaseUser | null> 
 
 export async function resetPasswordEmail(email: string): Promise<void> {
   await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+}
+
+export async function changeCurrentUserPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const current = auth.currentUser;
+  if (!current || !current.email) {
+    throw new Error('NO_ACTIVE_SESSION');
+  }
+  const hasPasswordProvider = current.providerData.some(
+    (p) => p.providerId === 'password'
+  );
+  if (!hasPasswordProvider) {
+    throw new Error('PASSWORD_PROVIDER_REQUIRED');
+  }
+  const cleanCurrent = currentPassword;
+  const cleanNew = newPassword;
+  if (!cleanCurrent || cleanNew.length < 6) {
+    throw new Error('WEAK_OR_EMPTY_PASSWORD');
+  }
+  const cred = EmailAuthProvider.credential(current.email, cleanCurrent);
+  await reauthenticateWithCredential(current, cred);
+  await updatePassword(current, cleanNew);
+}
+
+export async function sendCurrentUserPasswordResetEmail(): Promise<void> {
+  const current = auth.currentUser;
+  if (!current || !current.email) {
+    throw new Error('NO_ACTIVE_SESSION');
+  }
+  await sendPasswordResetEmail(auth, current.email.trim().toLowerCase());
 }
 
 export async function firebaseSignOut(): Promise<void> {

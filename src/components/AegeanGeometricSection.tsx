@@ -164,7 +164,7 @@ export const FeatureIconTile: React.FC<{
   children: React.ReactNode;
 }> = ({ color, children }) => (
   <div
-    className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 text-white shadow-sm ${TILE_COLOR_CLASSES[color]}`}
+    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 text-white shadow-xs ${TILE_COLOR_CLASSES[color]}`}
   >
     {children}
   </div>
