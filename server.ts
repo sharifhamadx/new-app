@@ -1,7 +1,7 @@
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, Type, ThinkingLevel, Modality, type LiveServerMessage } from '@google/genai';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
@@ -2162,7 +2162,7 @@ function extractAndParseJSON(rawText: string) {
 // Quota Protection, Multi-Model Fallback Cascade & Server-Side TTL Caches
 // ============================================================================
 const GEMINI_QUOTA_COOLDOWN_MS = 15 * 60 * 1000;
-const GEMINI_BUSY_COOLDOWN_MS = 25 * 1000;
+const GEMINI_BUSY_COOLDOWN_MS = 2500;
 const modelCooldownUntil: Record<string, number> = {};
 const modelBusyUntil: Record<string, number> = {};
 
@@ -2216,11 +2216,8 @@ async function callGeminiWithFallback(
     perAttemptTimeoutMs?: number;
   }
 ): Promise<{ text: string; modelUsed: string }> {
-  let activeModels = opts.models.filter((m) => isModelAvailable(m));
-  if (activeModels.length === 0) {
-    activeModels = opts.models.filter((m) => Date.now() >= (modelCooldownUntil[m] || 0));
-  }
-  if (activeModels.length === 0) {
+  const nonQuotaModels = opts.models.filter((m) => Date.now() >= (modelCooldownUntil[m] || 0));
+  if (nonQuotaModels.length === 0) {
     throw Object.assign(new Error('All free-tier AI models are currently cooling down.'), { status: 503 });
   }
 
@@ -2232,7 +2229,11 @@ async function callGeminiWithFallback(
 
   for (let pass = 0; pass < maxPasses; pass++) {
     let sawTransient = false;
-    for (const model of activeModels) {
+    const readyModels = nonQuotaModels.filter((m) => isModelAvailable(m));
+    const busyModels = nonQuotaModels.filter((m) => !isModelAvailable(m) && Date.now() >= (modelCooldownUntil[m] || 0));
+    const passModels = readyModels.length > 0 ? [...readyModels, ...busyModels] : nonQuotaModels;
+
+    for (const model of passModels) {
       const remainingMs = totalBudgetMs - (Date.now() - startMs);
       if (remainingMs < 1500) break;
       if (Date.now() < (modelCooldownUntil[model] || 0)) continue;
@@ -2286,7 +2287,7 @@ async function callGeminiWithFallback(
     if (!sawTransient || pass === maxPasses - 1 || Date.now() - startMs >= totalBudgetMs - 2500) {
       break;
     }
-    const backoffMs = Math.min(2500, 900 * (pass + 1));
+    const backoffMs = Math.min(1800, 700 * (pass + 1));
     await new Promise((resolve) => setTimeout(resolve, backoffMs));
   }
 
@@ -6584,6 +6585,136 @@ RULES:
   });
 });
 
+async function translateStructuredViaGeminiLive(
+  ai: GoogleGenAI,
+  params: {
+    rawTranscript: string;
+    sourceLangName: string;
+    targetLangName: string;
+    uiLangName: string;
+  }
+): Promise<{
+  transcript: string;
+  detectedSourceLanguage: string;
+  translatedText: string;
+  greekPhonetic: string;
+  culturalTip: string;
+}> {
+  const { rawTranscript, sourceLangName, targetLangName, uiLangName } = params;
+  let session: any = null;
+  let transcriptBuf = '';
+  let modelTextBuf = '';
+
+  const rawOutput = await new Promise<string>((resolve, reject) => {
+    let settled = false;
+    let turnDrainTimer: NodeJS.Timeout | null = null;
+    const timeoutTimer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(Object.assign(new Error('Gemini Live translation timed out'), { status: 504 }));
+      }
+    }, 15000);
+
+    const finish = (err?: any) => {
+      if (settled) return;
+      settled = true;
+      if (turnDrainTimer) clearTimeout(turnDrainTimer);
+      clearTimeout(timeoutTimer);
+      if (err) {
+        reject(err);
+      } else {
+        resolve((transcriptBuf.trim() || modelTextBuf.trim()));
+      }
+    };
+
+    ai.live
+      .connect({
+        model: 'gemini-3.8-live',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          outputAudioTranscription: {},
+          systemInstruction:
+            'You are a strict JSON translation engine for travelers in Greece. Output ONLY a single raw valid JSON object with exact keys: "transcript", "detectedSourceLanguage", "translatedText", "greekPhonetic", "culturalTip". Never output markdown fences, explanations, or extra text.',
+        },
+        callbacks: {
+          onmessage: (message: LiveServerMessage) => {
+            const content = message.serverContent;
+            if (content?.outputTranscription?.text) {
+              transcriptBuf += content.outputTranscription.text;
+            }
+            for (const part of content?.modelTurn?.parts ?? []) {
+              if (part.text) {
+                modelTextBuf += part.text;
+              }
+            }
+            if (content?.turnComplete || content?.generationComplete) {
+              if (turnDrainTimer) clearTimeout(turnDrainTimer);
+              turnDrainTimer = setTimeout(() => finish(), 160);
+            }
+          },
+          onerror: (err: any) => {
+            finish(Object.assign(new Error(err?.message || 'Gemini Live connection error'), { status: 503 }));
+          },
+          onclose: () => {
+            if (!settled) {
+              const candidate = transcriptBuf.trim() || modelTextBuf.trim();
+              if (candidate.includes('{') && candidate.includes('}')) {
+                finish();
+              } else {
+                finish(Object.assign(new Error('Gemini Live session closed before completion'), { status: 503 }));
+              }
+            }
+          },
+        },
+      })
+      .then((connectedSession) => {
+        session = connectedSession;
+        if (settled) {
+          try {
+            session.close();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        const prompt = `Translate the following phrase from ${sourceLangName} into ${targetLangName}.
+Input phrase: "${rawTranscript}"
+
+JSON requirements:
+- "transcript": exact input phrase in its original script ("${rawTranscript}")
+- "detectedSourceLanguage": language name in English (e.g. "Arabic", "English", "Greek")
+- "translatedText": natural, polite translation in ${targetLangName}
+- "greekPhonetic": easy Latin phonetic pronunciation if either source or target is Greek, otherwise ""
+- "culturalTip": one brief helpful travel note in ${uiLangName} (or "")
+
+Output raw JSON only.`;
+        session.sendClientContent({
+          turns: [{ role: 'user', parts: [{ text: prompt }] }],
+          turnComplete: true,
+        });
+      })
+      .catch((err) => finish(err));
+  }).finally(() => {
+    try {
+      session?.close();
+    } catch {
+      // ignore close errors
+    }
+  });
+
+  if (!rawOutput) {
+    throw Object.assign(new Error('Empty response from gemini-3.8-live'), { status: 503 });
+  }
+  const parsed = extractAndParseJSON(rawOutput);
+  return {
+    transcript: String(parsed?.transcript || rawTranscript).trim(),
+    detectedSourceLanguage: String(parsed?.detectedSourceLanguage || sourceLangName).trim(),
+    translatedText: String(parsed?.translatedText || '').trim(),
+    greekPhonetic: String(parsed?.greekPhonetic || '').trim(),
+    culturalTip: String(parsed?.culturalTip || '').trim(),
+  };
+}
+
 // 2. Real-Time Two-Way Voice Transcription + Translation (Admin, Approved VIP, or 2 Free Trials)
 app.post('/api/voice-translate', translatorLimiter, requireSameOriginOrHeader, async (req: Request, res: Response) => {
   const access = await resolvePaidFeatureAccess(req, 'translator');
@@ -6648,30 +6779,34 @@ app.post('/api/voice-translate', translatorLimiter, requireSameOriginOrHeader, a
     // 1. Fast single-pass audio transcription + translation
     if (isModelAvailable('gemini-3.1-flash-lite')) {
       try {
-        const directAudioResp = await ai.models.generateContent({
-          model: 'gemini-3.1-flash-lite',
-          contents: {
-            parts: [
-              audioPart,
-              {
-                text: `Listen carefully to this spoken audio (expected language: ${sourceLangName}).
+        const directAudioResp = await withPromiseTimeout(
+          ai.models.generateContent({
+            model: 'gemini-3.1-flash-lite',
+            contents: {
+              parts: [
+                audioPart,
+                {
+                  text: `Listen carefully to this spoken audio (expected language: ${sourceLangName}).
 1. Transcribe ONLY actual intelligible spoken words faithfully in "transcript" in its original script. NEVER invent, guess, or fabricate words if only noise, tones, or silence are present.
 2. Identify the spoken language in "detectedSourceLanguage" (e.g. "Arabic", "English", "Greek").
 3. Translate the actual spoken words naturally and politely into ${targetLangName} in "translatedText".
 4. If either language is Greek, write easy Latin phonetic pronunciation of the Greek phrase in "greekPhonetic" (otherwise "").
 5. Include a very short 1-sentence politeness/travel tip in ${uiLangName} inside "culturalTip" if helpful (or "").
 CRITICAL: If no clear human speech is heard, set "transcript" to "" and "translatedText" to "".`,
-              },
-            ],
-          },
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: VOICE_TRANSLATE_SCHEMA,
-            thinkingConfig: {
-              thinkingLevel: ThinkingLevel.MINIMAL,
+                },
+              ],
             },
-          },
-        });
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: VOICE_TRANSLATE_SCHEMA,
+              thinkingConfig: {
+                thinkingLevel: ThinkingLevel.MINIMAL,
+              },
+            },
+          }),
+          10000,
+          'voice-direct-flash-lite'
+        );
 
         const parsedDirect = extractAndParseJSON(directAudioResp.text || '{}');
         if (!parsedDirect.transcript?.trim()) {
@@ -6693,28 +6828,34 @@ CRITICAL: If no clear human speech is heard, set "transcript" to "" and "transla
       } catch (err: any) {
         audioErr = err;
         if (isQuotaError(err)) {
-          markModelQuotaExhausted('gemini-3.1-flash-lite');
+          markModelQuotaExhausted('gemini-3.1-flash-lite', err);
+        } else if (isTransientRetryableError(err)) {
+          markModelTemporarilyBusy('gemini-3.1-flash-lite');
         }
         console.warn('[VOICE AUDIO SINGLE-PASS WARN] gemini-3.1-flash-lite:', err?.message || err);
       }
     }
 
     // 2. Fallback step: dedicated gemini-3.5-transcribe on v1beta -> then Step B text translation
-    if (isModelAvailable('gemini-3.5-transcribe')) {
+    if (Date.now() >= (modelCooldownUntil['gemini-3.5-transcribe'] || 0)) {
       try {
-        const txResp = await ai.models.generateContent({
-          model: 'gemini-3.5-transcribe',
-          contents: {
-            parts: [
-              audioPart,
-              {
-                text: `Transcribe ONLY clear spoken human words in this audio (expected language: ${sourceLangName}) in its original script. Return ONLY the verbatim spoken text, or an empty string if there is only noise or silence.`,
-              },
-            ],
-          },
-        });
+        const txResp = await withPromiseTimeout(
+          ai.models.generateContent({
+            model: 'gemini-3.5-transcribe',
+            contents: {
+              parts: [
+                audioPart,
+                {
+                  text: `Transcribe ONLY clear spoken human words in this audio (expected language: ${sourceLangName}) in its original script. Return ONLY the verbatim spoken text, or an empty string if there is only noise or silence.`,
+                },
+              ],
+            },
+          }),
+          12000,
+          'voice-transcribe-3.5'
+        );
         rawTranscript = String(txResp.text || '').trim();
-        if (!rawTranscript) {
+        if (!rawTranscript || /^(\[|\()?(silence|no speech|inaudible|noise)(\]|\))?\.?$/i.test(rawTranscript)) {
           return res.status(400).json({
             error: 'No clear speech was detected. Please speak closer to the microphone and try again.',
           });
@@ -6722,7 +6863,9 @@ CRITICAL: If no clear human speech is heard, set "transcript" to "" and "transla
       } catch (err: any) {
         audioErr = err;
         if (isQuotaError(err)) {
-          markModelQuotaExhausted('gemini-3.5-transcribe');
+          markModelQuotaExhausted('gemini-3.5-transcribe', err);
+        } else if (isTransientRetryableError(err)) {
+          markModelTemporarilyBusy('gemini-3.5-transcribe');
         }
         console.warn('[VOICE TRANSCRIBE FALLBACK WARN] gemini-3.5-transcribe:', err?.message || err);
       }
@@ -6731,22 +6874,26 @@ CRITICAL: If no clear human speech is heard, set "transcript" to "" and "transla
     // 3. Final fallback: try remaining multimodal model if transcript is still empty
     if (!rawTranscript && audioModels.includes('gemini-4-hydrogen')) {
       try {
-        const directAudioResp = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: {
-            parts: [
-              audioPart,
-              {
-                text: `Listen carefully to this spoken audio (expected language: ${sourceLangName}). Transcribe spoken words in "transcript", detect language in "detectedSourceLanguage", translate into ${targetLangName} in "translatedText", add Latin phonetic if Greek in "greekPhonetic", and short travel tip in ${uiLangName} in "culturalTip". If no clear speech, return empty strings.`,
-              },
-            ],
-          },
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: VOICE_TRANSLATE_SCHEMA,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          },
-        });
+        const directAudioResp = await withPromiseTimeout(
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: {
+              parts: [
+                audioPart,
+                {
+                  text: `Listen carefully to this spoken audio (expected language: ${sourceLangName}). Transcribe spoken words in "transcript", detect language in "detectedSourceLanguage", translate into ${targetLangName} in "translatedText", add Latin phonetic if Greek in "greekPhonetic", and short travel tip in ${uiLangName} in "culturalTip". If no clear speech, return empty strings.`,
+                },
+              ],
+            },
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: VOICE_TRANSLATE_SCHEMA,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          }),
+          10000,
+          'voice-direct-hydrogen'
+        );
         const parsedDirect = extractAndParseJSON(directAudioResp.text || '{}');
         if (!parsedDirect.transcript?.trim()) {
           return res.status(400).json({
@@ -6766,7 +6913,7 @@ CRITICAL: If no clear human speech is heard, set "transcript" to "" and "transla
         });
       } catch (err: any) {
         audioErr = err;
-        if (isQuotaError(err)) markModelQuotaExhausted('gemini-4-hydrogen');
+        if (isQuotaError(err)) markModelQuotaExhausted('gemini-4-hydrogen', err);
       }
     }
 
@@ -6783,10 +6930,7 @@ CRITICAL: If no clear human speech is heard, set "transcript" to "" and "transla
   }
 
   // Step B: Translate typed (or transcribed) input into target language
-  try {
-    const translationResult = await callGeminiWithFallback(ai, {
-      models: ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'],
-      contents: `You are a real-time conversational interpreter for travelers and locals in Greece.
+  const stepBPrompt = `You are a real-time conversational interpreter for travelers and locals in Greece.
 Source input (${sourceLangName}):
 "${rawTranscript}"
 
@@ -6795,11 +6939,17 @@ Requirements:
 - Set "detectedSourceLanguage" cleanly (e.g. "Arabic", "English", "Greek").
 - Translate naturally and politely into ${targetLangName} inside "translatedText".
 - If ${targetLangName} is Greek, provide simple Latin phonetic pronunciation in "greekPhonetic"; if translating FROM Greek to another language, put phonetic pronunciation of the Greek phrase in "greekPhonetic"; otherwise "".
-- Provide a brief helpful hospitality/context note in ${uiLangName} inside "culturalTip" if useful, otherwise "".`,
+- Provide a brief helpful hospitality/context note in ${uiLangName} inside "culturalTip" if useful, otherwise "".`;
+
+  let stepBErr: any = null;
+  try {
+    const translationResult = await callGeminiWithFallback(ai, {
+      models: ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'],
+      contents: stepBPrompt,
       responseSchema: VOICE_TRANSLATE_SCHEMA,
-      maxPasses: 3,
-      totalBudgetMs: 32000,
-      perAttemptTimeoutMs: 14000,
+      maxPasses: 1,
+      totalBudgetMs: 10000,
+      perAttemptTimeoutMs: 9000,
     });
 
     const parsed = extractAndParseJSON(translationResult.text || '{}');
@@ -6815,9 +6965,32 @@ Requirements:
       ...(trialRemainingAfter !== undefined ? { trialInfo: { searchesRemaining: trialRemainingAfter } } : {}),
     });
   } catch (err: any) {
-    const stepBStatus = isQuotaError(err) ? 429 : isTransientRetryableError(err) ? 503 : 500;
+    stepBErr = err;
+    console.warn('[VOICE TRANSLATE STEP B WARN]', err?.message || err);
+  }
+
+  // Step B Live Fallback: use gemini-3.8-live via WebSocket when generateContent models hit 503/429
+  try {
+    const liveResult = await translateStructuredViaGeminiLive(ai, {
+      rawTranscript,
+      sourceLangName,
+      targetLangName,
+      uiLangName,
+    });
+    if (!liveResult.translatedText) {
+      throw Object.assign(new Error('Empty translation from gemini-3.8-live'), { status: 503 });
+    }
+    const trialRemainingAfter = access.consumeTrial ? access.consumeTrial() : undefined;
+    return res.json({
+      result: liveResult,
+      ...(trialRemainingAfter !== undefined ? { trialInfo: { searchesRemaining: trialRemainingAfter } } : {}),
+    });
+  } catch (liveErr: any) {
+    console.warn('[VOICE TRANSLATE LIVE FALLBACK ERR]', liveErr?.message || liveErr);
+    const finalErr = liveErr || stepBErr;
+    const stepBStatus = isQuotaError(finalErr) ? 429 : isTransientRetryableError(finalErr) ? 503 : 500;
     return res.status(stepBStatus).json({
-      error: formatGeminiErrorMessage(err, 'Translation failed. Please try again.', uiLangName),
+      error: formatGeminiErrorMessage(finalErr, 'Translation failed. Please try again.', uiLangName),
     });
   }
 });
@@ -7403,7 +7576,7 @@ Return STRICT JSON with keys:
   "avoidNote": "..."
 }`;
       const aiRes = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.1-flash-lite',
         contents: aiPrompt,
         config: { responseMimeType: 'application/json' },
       });

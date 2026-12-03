@@ -155,7 +155,7 @@ async function postJsonSafe<T>(endpoint: string, bodyObj: any, fallbackMsg: stri
         res.status === 502 ||
         res.status === 503 ||
         res.status === 504 ||
-        /timed out|high demand|overloaded|cooling down/i.test(rawErr);
+        /timed out|high demand|overloaded|cooling down|ضغطاً مؤقتاً|υπερφόρτωση/i.test(rawErr);
 
       if (isTransient && attempt < 2) {
         await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
