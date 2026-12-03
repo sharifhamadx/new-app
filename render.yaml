@@ -3,13 +3,13 @@ services:
     name: aegea-smart-guide
     runtime: node
     plan: free
-    buildCommand: npm install && npm run build
+    buildCommand: npm install --include=dev --legacy-peer-deps && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
-        value: 22.14.0
+        value: 22.23.5
       - key: NODE_ENV
         value: production
       - key: GEMINI_API_KEY

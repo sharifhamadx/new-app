@@ -18,6 +18,17 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+let APP_VERSION = '2.1.0';
+try {
+  const pkgRaw = fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8');
+  const pkgParsed = JSON.parse(pkgRaw);
+  if (pkgParsed?.version) {
+    APP_VERSION = String(pkgParsed.version);
+  }
+} catch {
+  // fallback to default version
+}
+
 const app = express();
 app.set('trust proxy', 1);
 const port = parseInt(process.env.PORT || '3000', 10);
@@ -1827,7 +1838,13 @@ async function requireAdminMiddleware(req: Request, res: Response, next: NextFun
 
 // Health check for Render / Cloud Run / uptime probes
 app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ ok: true, status: 'healthy', timestamp: new Date().toISOString() });
+  res.json({
+    ok: true,
+    status: 'healthy',
+    version: APP_VERSION,
+    env: process.env.NODE_ENV || 'development',
+    timestamp: new Date().toISOString(),
+  });
 });
 
 // Privacy-Preserving WhatsApp VIP & Support Redirect (keeps personal phone number 100% out of frontend JS/DOM)
@@ -7813,9 +7830,29 @@ async function startServer() {
 
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.join(__dirname, 'dist')));
-    app.get('*', (req, res) => {
-      res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+    const distDir = path.join(__dirname, 'dist');
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          const baseName = path.basename(filePath);
+          if (
+            baseName === 'index.html' ||
+            baseName === 'sw.js' ||
+            baseName === 'registerSW.js' ||
+            baseName === 'sw-notifications.js' ||
+            baseName === 'manifest.webmanifest' ||
+            /^workbox-.*\.js$/i.test(baseName)
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
+    app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
